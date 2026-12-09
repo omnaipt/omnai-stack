@@ -21,8 +21,10 @@ Regras, por tipo de cartao:
   recibo_falta (Sopato)
       - o recibo ja esta no arquivo                               -> feito
       - varios meses do mesmo inquilino                           -> um so cartao
-  email_actionable (so quando pedido: usa a API do Gmail)
-      - o David ja respondeu nessa conversa                       -> feito
+  email_actionable (so quando pedido: usa a API do Gmail ou o IMAP)
+      - Gmail: o David ja respondeu nessa conversa                -> feito
+      - IMAP (Sapo): ha nos Enviados uma mensagem para o remetente,
+        com o mesmo assunto e posterior ao email do cartao        -> feito
 
 Tudo o que fecha fica com o motivo em metadata._fechado_auto, e pode ser reaberto.
 `aplicar=False` so lista o que fecharia.
@@ -133,6 +135,80 @@ def _respondido(conta: str, thread_id: str, msg_id: str | None) -> str | None:
     return None
 
 
+PASTAS_ENVIADOS = ("Enviados", "Sent")
+
+
+def _quando(valor: Any):
+    """Data de um cabecalho Date ou de um ISO; None se nao se perceber."""
+    from datetime import datetime, timezone
+    from email.utils import parsedate_to_datetime
+    if not valor:
+        return None
+    if hasattr(valor, "tzinfo"):
+        d = valor
+    else:
+        try:
+            d = datetime.fromisoformat(str(valor).replace("Z", "+00:00"))
+        except Exception:
+            try:
+                d = parsedate_to_datetime(str(valor))
+            except Exception:
+                return None
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+
+
+def enviados_que_respondem(enviados: list[dict], remetente: str, assunto: str, desde) -> str | None:
+    """De uma lista de mensagens enviadas ({to, subject, date}), a data da primeira que responde
+    ao email do cartao: mesmo destinatario, mesmo assunto (sem Re:/Fwd:), posterior a ele."""
+    from email.utils import parseaddr
+    from services.briefing_emit import assunto_base
+    alvo = parseaddr(remetente or "")[1].lower()
+    base = assunto_base(assunto)
+    quando = _quando(desde)
+    if not alvo or not base or not quando:
+        return None
+    for e in enviados:
+        d = _quando(e.get("date"))
+        if not d or d <= quando:
+            continue
+        if alvo in (e.get("to") or "").lower() and assunto_base(e.get("subject") or "") == base:
+            return d.strftime("%Y-%m-%d")
+    return None
+
+
+def _enviados_imap(conta: str, desde) -> list[dict]:
+    """Cabecalhos (to, subject, date) do que saiu da conta desde `desde`. So leitura."""
+    import email as _email
+    from services import imap_client
+    conn = imap_client._connect(conta)
+    out: list[dict] = []
+    try:
+        for pasta in PASTAS_ENVIADOS:
+            try:
+                typ, _ = conn.select(imap_client._quote_mailbox(pasta), readonly=True)
+                if typ != "OK":
+                    continue
+                typ, data = conn.search(None, 'SINCE "%s"' % desde.strftime("%d-%b-%Y"))
+                if typ != "OK" or not data or not data[0]:
+                    continue
+                for mid in data[0].split()[-400:]:
+                    typ, d = conn.fetch(mid, "(BODY.PEEK[HEADER.FIELDS (TO CC SUBJECT DATE)])")
+                    if typ != "OK" or not d or not isinstance(d[0], tuple):
+                        continue
+                    h = _email.message_from_bytes(d[0][1])
+                    out.append({"to": "%s %s" % (h.get("To", ""), h.get("Cc", "")),
+                                "subject": imap_client._decode_header(h.get("Subject", "")),
+                                "date": h.get("Date", "")})
+            except Exception as exc:
+                log.warning("alertas.imap_pasta_falhou", pasta=pasta, err=str(exc)[:120])
+    finally:
+        try:
+            conn.logout()
+        except Exception:
+            pass
+    return out
+
+
 async def reconciliar(aplicar: bool = True, com_email: bool = False) -> dict:
     import contabilidade_api as c
     from services import faturas_db
@@ -163,8 +239,14 @@ async def reconciliar(aplicar: bool = True, com_email: bool = False) -> dict:
                 if chave not in retratos:
                     retratos[chave] = await c.retrato(conn, it["empresa"], ym)
                 ret = retratos[chave]
-            d = decidir_pacote(it, ym, per, ret, c.EMPRESAS_PACOTE, c.SEM_FECHO,
-                               enviados.get((it["empresa"], per["chave"])) if per else None)
+            enviado = enviados.get((it["empresa"], per["chave"])) if per else None
+            if per and ret and not enviado and ret["faturas"]["entregues"] and not ret["faturas"]["validadas"]:
+                # Entregue por fora e marcado na app ("ja enviei"): vale o mesmo que o envio pela app.
+                q = await conn.fetchval(
+                    "SELECT max(entregue_em) FROM faturas WHERE empresa=$1 AND mes BETWEEN $2 AND $3 AND estado='entregue'",
+                    it["empresa"], per["de"], per["ate"])
+                enviado = q.strftime("%d/%m") if q else None
+            d = decidir_pacote(it, ym, per, ret, c.EMPRESAS_PACOTE, c.SEM_FECHO, enviado)
             if d:
                 await _fechar(conn, it, d[0], d[1], aplicar, feitos)
                 fechados.add(it["id"])
@@ -255,6 +337,34 @@ async def reconciliar(aplicar: bool = True, com_email: bool = False) -> dict:
                     continue
                 if quando:
                     await _fechar(conn, it, "done", "respondeste nesta conversa a %s" % quando, aplicar, feitos)
+
+            # ---- contas IMAP (Sapo): nao ha conversas; procura-se a resposta nos Enviados
+            try:
+                from services import imap_client
+                contas_imap = set(imap_client.available_accounts()) - contas
+            except Exception:
+                contas_imap = set()
+            por_conta: dict[str, list[dict]] = {}
+            for it in [x for x in itens if x["tipo"] == "email_actionable"]:
+                m = meta(it)
+                if m.get("account") in contas_imap:
+                    por_conta.setdefault(m["account"], []).append(it)
+            for conta, cartoes in por_conta.items():
+                datas = [d for d in (_quando(meta(x).get("email_date")) or _quando(x["criado_em"]) for x in cartoes) if d]
+                if not datas:
+                    continue
+                try:
+                    enviados_c = await asyncio.to_thread(_enviados_imap, conta, min(datas))
+                except Exception as exc:
+                    log.warning("alertas.imap_falhou", conta=conta, err=str(exc)[:120])
+                    continue
+                for it in cartoes:
+                    m = meta(it)
+                    quando = enviados_que_respondem(enviados_c, m.get("from") or "", m.get("subject") or "",
+                                                    m.get("email_date") or it["criado_em"])
+                    if quando:
+                        await _fechar(conn, it, "done", "respondeste a este email a %s (Enviados)" % quando,
+                                      aplicar, feitos)
 
     if feitos and aplicar:
         log.info("alertas.reconciliados", n=len(feitos), tipos=sorted({f["tipo"] for f in feitos}))

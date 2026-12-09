@@ -974,3 +974,29 @@ def test_reconciliar_alertas(cliente, monkeypatch):
     faturas_db._pool = None
     r = asyncio.run(a.reconciliar(aplicar=True, com_email=True))
     assert estados()["n"] == "done" and r["fechados"][0]["motivo"] == "respondeste nesta conversa a 2026-12-04"
+
+    # Setembro entregue por fora e marcado na app: o cartao do pacote fecha, mesmo com pontas soltas.
+    _sql("UPDATE faturas SET estado='entregue', entregue_em='2026-12-09 12:51+00' WHERE empresa='OMNAI' AND mes='2026-09-01'")
+    faturas_db._pool = None
+    r = asyncio.run(a.reconciliar(aplicar=True))
+    assert estados()["c"] == "done"
+    assert _sql("SELECT metadata->>'_fechado_auto' FROM briefing_items WHERE chave='c'")[0][0] == \
+        "setembro de 2026 enviado à contabilidade a 09/12"
+
+
+def test_resposta_nos_enviados_do_sapo():
+    """Sapo nao tem conversas: conta como respondido o enviado ao remetente, com o mesmo assunto, depois do email."""
+    from services import alertas_reconciliar as a
+    env = [
+        {"to": "Outra <x@y.pt> ", "subject": "Re: David Alves_IUC Out26", "date": "Wed, 28 Oct 2026 10:00:00 +0000"},
+        {"to": "Aida Alves <aida.alves@conceito.pt> ", "subject": "Outro assunto", "date": "Wed, 28 Oct 2026 10:00:00 +0000"},
+        {"to": "aida.alves@conceito.pt ", "subject": "RE: David Alves_IUC Out26", "date": "Mon, 26 Oct 2026 10:00:00 +0000"},
+    ]
+    de, assunto, quando = "Aida Alves <aida.alves@conceito.pt>", "David Alves_IUC Out26", "2026-10-27T07:40:00+00:00"
+    assert a.enviados_que_respondem(env, de, assunto, quando) is None     # outro destino, outro assunto, ou anterior
+    env.append({"to": " ", "subject": "x", "date": "lixo"})
+    env.append({"to": "x@y.pt AIDA.ALVES@conceito.pt", "subject": "RE: FW: David  Alves_IUC Out26",
+                "date": "Thu, 29 Oct 2026 09:00:00 +0100"})
+    assert a.enviados_que_respondem(env, de, assunto, quando) == "2026-10-29"
+    assert a.enviados_que_respondem(env, "", assunto, quando) is None
+    assert a.enviados_que_respondem(env, de, assunto, None) is None
