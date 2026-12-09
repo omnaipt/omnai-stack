@@ -12,7 +12,8 @@ Rotas (todas atras do portao da PWA, como o resto de /api):
   POST /api/contab/fatura/{id}/dados           corrigir o que foi lido
   POST /api/contab/extrato?empresa=&banco=&mes=&nome=   corpo = o ficheiro
   POST /api/contab/movimento/{id}/accao        nao_precisa | sem_fatura | casar
-  POST /api/contab/entregar?empresa=&mes=      marca as validadas como entregues
+  POST /api/contab/entregar?empresa=&mes=      marca as validadas como entregues (enviado por fora)
+  GET  /api/contab/envio, POST /api/contab/enviar   ver contabilidade_envio.py
 
 Os ficheiros vao no corpo do pedido e nao em multipart: a imagem do container
 nao tem python-multipart e o codigo e montado por volume, sem rebuild.
@@ -708,3 +709,8 @@ async def api_entregar(empresa: str, mes: str):
                 WHERE empresa=$1 AND mes=$2 AND estado='validada' AND aviso IS NULL""",
             empresa, limites(mes)[0])
     return JSONResponse({"ok": True, "entregues": int(r.rsplit(" ", 1)[-1])})
+
+
+# 09-12-2026: enviar o pacote a contabilidade (pre-visualizacao e envio pelo Gmail).
+from contabilidade_envio import router as _envio_router  # noqa: E402
+router.include_router(_envio_router)

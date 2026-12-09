@@ -234,21 +234,64 @@ async function desenharDetalhe(el, empresa){
     });
   }
 
-  if(d.faturas.validadas){
-    const cx = document.createElement("div"); cx.className = "eb"; cx.style.padding = "16px 0 0";
-    cx.innerHTML = '<button data-p="1">Já enviei à contabilidade</button>';
-    const b = cx.querySelector("button");
-    b.onclick = async () => {
-      if(b.dataset.p === "1"){ b.dataset.p = "2"; b.className = "ok";
-        b.textContent = "Confirmar: marcar " + plural(d.faturas.validadas, "fatura", "faturas") + " como entregues"; return; }
-      try{
-        const r = await pedir("/api/contab/entregar?empresa=" + encodeURIComponent(empresa) + "&mes=" + painel.mes, {method:"POST"});
-        msg("Pacote entregue", plural(r.entregues, "fatura marcada", "faturas marcadas") + " como entregues.", "ok");
-        recarregar(empresa);
-      }catch(e){ msg("Não gravei", e.message, "al"); }
-    };
-    el.appendChild(cx);
-  }
+  const cx = document.createElement("div"); cx.className = "eb"; cx.style.padding = "16px 0 0";
+  cx.innerHTML = '<button class="cheio" data-a="enviar">Enviar à contabilidade</button>' +
+    (d.faturas.validadas ? '<button data-a="fora" data-p="1">Já enviei por fora</button>' : "");
+  cx.querySelector('[data-a="enviar"]').onclick = () => folhaEnviar(empresa);
+  const bf = cx.querySelector('[data-a="fora"]');
+  if(bf) bf.onclick = async () => {
+    if(bf.dataset.p === "1"){ bf.dataset.p = "2"; bf.className = "ok";
+      bf.textContent = "Confirmar: marcar " + plural(d.faturas.validadas, "fatura", "faturas") + " como entregues, sem enviar"; return; }
+    try{
+      const r = await pedir("/api/contab/entregar?empresa=" + encodeURIComponent(empresa) + "&mes=" + painel.mes, {method:"POST"});
+      msg("Marcado como entregue", plural(r.entregues, "fatura marcada", "faturas marcadas") + ". Não foi enviado nenhum email.", "ok");
+      recarregar(empresa);
+    }catch(e){ msg("Não gravei", e.message, "al"); }
+  };
+  el.appendChild(cx);
+}
+
+const tamanho = b => b >= 1048576 ? (b / 1048576).toFixed(1).replace(".", ",") + " MB" : Math.max(1, Math.round(b / 1024)) + " KB";
+
+async function folhaEnviar(empresa){
+  const f = folha('<h2>Enviar à contabilidade · ' + esc(empresa) + '</h2><p>a preparar...</p>');
+  let v;
+  try{ v = await pedir("/api/contab/envio?empresa=" + encodeURIComponent(empresa) + "&mes=" + painel.mes); }
+  catch(e){ f.innerHTML = '<h2>Enviar à contabilidade</h2><p>Não consegui preparar: ' + esc(e.message) + '</p><div class="eb"><button id="evNao">Fechar</button></div>'; f.querySelector("#evNao").onclick = fecharFolha; return; }
+  const contas = v.contas.map(c => '<option' + (c === v.de ? " selected" : "") + '>' + esc(c) + '</option>').join("");
+  const antes = v.envios.length ? '<p>Já enviado neste mês: ' + v.envios.map(e => esc(dia(e.enviado_em.slice(0,10)) + " para " + e.para)).join("; ") + '. Este envio leva só o que entrou depois.</p>' : "";
+  f.innerHTML = '<h2>Enviar à contabilidade · ' + esc(empresa) + '</h2>' +
+    '<p>' + esc(MESES[+v.mes.slice(5)-1] + " " + v.mes.slice(0,4)) + (v.complemento ? " · complemento" : "") + '</p>' + antes +
+    (v.nada_novo ? '<div class="aviso">Não há nada novo para enviar: nenhuma fatura validada nem extrato por enviar neste mês.</div>' : "") +
+    (!v.nada_novo && v.faltas.length ? '<div class="aviso">Ainda falta: ' + esc(v.faltas.map(x => x.texto).join("; ")) + '. Podes enviar assim e mandar o resto em complemento.</div>' : "") +
+    (!v.cabe ? '<div class="aviso">Os anexos somam ' + tamanho(v.total_bytes) + ', acima do que o Gmail aceita.</div>' : "") +
+    '<label>Para (vários separados por vírgula)</label><input id="evPara" type="text" inputmode="email" autocapitalize="off" value="' + esc(v.para) + '" placeholder="email da contabilidade">' +
+    '<label>De</label><select id="evDe">' + (v.de ? "" : '<option value="">escolhe a conta de envio</option>') + contas + '</select>' +
+    '<label>Assunto</label><input id="evAss" type="text" value="' + esc(v.assunto) + '">' +
+    '<label>Texto</label><textarea id="evCorpo">' + esc(v.corpo) + '</textarea>' +
+    '<details><summary>' + plural(v.anexos.length, "anexo", "anexos") + " · " + tamanho(v.total_bytes) + '</summary>' +
+      v.anexos.map(a => "<div>" + esc(a.nome) + " · " + tamanho(a.bytes) + "</div>").join("") + '</details>' +
+    '<div class="eb"><button class="cheio" id="evOk" data-p="1"' + (v.nada_novo || !v.cabe ? " disabled" : "") + '>Enviar</button><button id="evNao">Cancelar</button></div>';
+  f.querySelector("#evNao").onclick = fecharFolha;
+  const b = f.querySelector("#evOk");
+  const ler = () => ({para: f.querySelector("#evPara").value.trim(), de: f.querySelector("#evDe").value,
+                      assunto: f.querySelector("#evAss").value.trim(), corpo: f.querySelector("#evCorpo").value});
+  f.querySelectorAll("input,select,textarea").forEach(i => i.oninput = () => { b.dataset.p = "1"; b.textContent = "Enviar"; });
+  b.onclick = async () => {
+    const d = ler();
+    if(!d.para){ f.querySelector("#evPara").focus(); return; }
+    if(!d.de){ f.querySelector("#evDe").focus(); return; }
+    if(b.dataset.p === "1"){ b.dataset.p = "2"; b.textContent = "Confirmar: enviar agora para " + d.para; return; }
+    b.disabled = true; b.textContent = "a enviar...";
+    try{
+      const r = await pedir("/api/contab/enviar?empresa=" + encodeURIComponent(empresa) + "&mes=" + painel.mes,
+        {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(d)});
+      fecharFolha();
+      msg("Enviado à contabilidade", plural(r.anexos, "anexo", "anexos") + " para " + r.para.join(", ") + ". " +
+          plural(r.faturas, "fatura passou", "faturas passaram") + " a entregue.", "ok", 12000);
+      recarregar(empresa);
+    }catch(e){ b.disabled = false; b.dataset.p = "1"; b.textContent = "Enviar"; msg("Não foi enviado", e.message, "al", 12000); }
+  };
 }
 
 function desenhar(){

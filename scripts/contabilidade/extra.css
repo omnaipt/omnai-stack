@@ -38,7 +38,7 @@ button[disabled]{opacity:.5}
 .tag.ok{color:var(--ok)} .tag.av{color:var(--av)} .tag.n{color:var(--tx2)}
 .nada{color:var(--tx2);font-size:13px;padding:6px 0}
 .form{display:grid;grid-template-columns:1fr 1fr;gap:7px;width:100%;padding:8px 0 2px 52px}
-.form input,.folha input,.folha select{font:inherit;font-size:16px;padding:8px 9px;border-radius:8px;
+.form input,.folha input,.folha select,.folha textarea{font:inherit;font-size:16px;padding:8px 9px;border-radius:8px;
   border:1px solid var(--li);background:var(--bg);color:var(--tx);width:100%;margin:0}
 .form .larga{grid-column:1 / -1}
 #msgs{position:fixed;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 84px);z-index:30;
@@ -55,6 +55,11 @@ button[disabled]{opacity:.5}
 .folha p{margin:0 0 12px;color:var(--tx2);font-size:13px}
 .folha label{display:block;font-size:12px;font-weight:600;color:var(--tx2);margin:10px 0 4px}
 .folha .eb{padding:16px 0 0}
+.folha textarea{min-height:170px;resize:vertical;line-height:1.4;font-size:14px}
+.folha{max-height:92vh;overflow-y:auto}
+.folha .aviso{border:1px solid var(--av);color:var(--av);border-radius:9px;padding:8px 10px;font-size:13px;margin:0 0 4px}
+.folha details{font-size:13px;color:var(--tx2);margin-top:10px}
+.folha details div{padding:2px 0}
 .lote{background:var(--card);border:1px solid var(--li);border-radius:13px;padding:4px 13px 10px;margin-bottom:11px}
 .lote h3{font-size:13px;margin:10px 0 2px;font-weight:650}
 .lote .l .a{padding-left:0}

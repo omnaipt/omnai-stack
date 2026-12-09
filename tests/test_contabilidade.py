@@ -25,6 +25,8 @@ os.environ.setdefault("ANTHROPIC_API_KEY", "teste")
 Path(os.environ["FATURAS_DIR"]).mkdir(parents=True, exist_ok=True)
 
 from services import extratos  # noqa: E402
+import contabilidade_api  # noqa: E402,F401  (cedo, para fixar FATURAS_DIR antes de outros testes mexerem no ambiente)
+import contabilidade_envio  # noqa: E402,F401
 
 D = Decimal
 
@@ -603,3 +605,80 @@ def test_lote_nif_manda_quando_contradiz_o_banco_e_sem_pistas_pergunta_tudo(clie
     assert _sql("SELECT match_estado FROM movimentos_bancarios WHERE ext_id='s1'")[0][0] == "sem_fatura"
     r = _auto(cliente, ["Documento", "Cafe Central", "Total 4,20"], nome="g.pdf", supplier="Cafe Central", date="2026-11-13", amount=4.2)
     assert r["precisa_empresa"] is True and r["opcoes"] == ["OMNAI", "Sopato", "ENI", "Pessoal"]
+
+
+# ------------------------------------------------------- enviar a contabilidade
+
+def test_mensagem_mime_com_anexos():
+    import email
+    import contabilidade_envio as e
+    bruto = e.montar_mensagem("david@omnai.pt", ["a@x.pt", "b@x.pt"], "OMNAI | Documentação de novembro de 2026",
+                              "Boa tarde,\n\nSegue.", [("f1.pdf", b"%PDF-1", "application/pdf"), ("m.csv", b"a;b", "text/csv")])
+    m = email.message_from_bytes(bruto, policy=email.policy.default)
+    assert m["To"] == "a@x.pt, b@x.pt" and m["From"] == "david@omnai.pt" and "novembro" in m["Subject"]
+    assert [p.get_filename() for p in m.iter_attachments()] == ["f1.pdf", "m.csv"]
+    assert "Segue." in m.get_body(("plain",)).get_content()
+    assert e.enderecos("a@x.pt; b@x.pt") == ["a@x.pt", "b@x.pt"] and e.enderecos("a@x") is None and e.enderecos("") is None
+    assert e.destino_por_omissao("OMNAI") == {"para": "geral@eugest.pt", "de": "david.sardinha@omnai.pt"}
+    assert e.destino_por_omissao("Sopato") == {"para": "", "de": ""}
+
+
+@precisa_bd
+def test_enviar_a_contabilidade(cliente, monkeypatch):
+    import email
+    import contabilidade_envio as e
+    _sql("DROP TABLE IF EXISTS contab_envios, contab_destinos")
+    monkeypatch.setattr(e, "_ok", False)
+    monkeypatch.setattr(e, "contas_gmail", lambda: ["sopato.cascais@gmail.com"])
+    enviados = []
+
+    def falso(conta, bruto):
+        if falso.partir:
+            raise RuntimeError("quota")
+        enviados.append((conta, email.message_from_bytes(bruto, policy=email.policy.default)))
+        return {"id": "msg%d" % len(enviados)}
+    falso.partir = False
+    monkeypatch.setattr(e, "enviar_gmail", falso)
+
+    cliente.post("/api/contab/extrato?empresa=Sopato&banco=CCAM%20Mafra&mes=2026-11&nome=nov.csv", content=CSV_DEB_CRED)
+    cliente.meta = {"supplier": "Hostinger International", "date": "2026-11-05", "amount": 120.0, "currency": "EUR"}
+    cliente.post("/api/contab/fatura?empresa=Sopato&nome=h.pdf&mes=2026-11", content=_pdf(FATURA_TXT))
+
+    v = cliente.get("/api/contab/envio?empresa=Sopato&mes=2026-11").json()
+    assert v["para"] == "" and v["de"] == "" and v["faturas"] == 1 and not v["complemento"] and not v["nada_novo"]
+    assert [a["tipo"] for a in v["anexos"]] == ["fatura", "extrato", "gerado", "gerado"]
+    assert [f["tipo"] for f in v["faltas"]] == ["sem_fatura"] and "1 movimento" in v["corpo"]
+
+    u = "/api/contab/enviar?empresa=Sopato&mes=2026-11"
+    corpo = {"para": "contas@gabinete.pt", "de": "sopato.cascais@gmail.com", "assunto": v["assunto"], "corpo": v["corpo"]}
+    assert cliente.post(u, json=dict(corpo, para="")).status_code == 400
+    assert cliente.post(u, json=dict(corpo, para="nao-e-email")).status_code == 400
+    assert cliente.post(u, json=dict(corpo, de="outra@conta.pt")).status_code == 400
+    falso.partir = True
+    assert cliente.post(u, json=corpo).status_code == 502
+    assert _sql("SELECT count(*) FROM faturas WHERE estado='entregue'")[0][0] == 0 and not enviados
+    falso.partir = False
+
+    r = cliente.post(u, json=corpo).json()
+    assert r["ok"] and r["faturas"] == 1 and r["anexos"] == 4
+    conta, m = enviados[0]
+    assert conta == "sopato.cascais@gmail.com" and m["To"] == "contas@gabinete.pt"
+    nomes = [p.get_filename() for p in m.iter_attachments()]
+    assert nomes[0].endswith(".pdf") and nomes[1].startswith("extrato_ccam-mafra_2026-11") and nomes[2:] == [
+        "resumo_Sopato_2026-11.txt", "movimentos_Sopato_2026-11.csv"]
+    resumo = [p for p in m.iter_attachments() if p.get_filename().startswith("resumo")][0].get_content()
+    assert "Hostinger" in resumo and "DESPESAS AINDA SEM FATURA (1)" in resumo and "CONTINENTE" in resumo
+    assert _sql("SELECT estado FROM faturas")[0][0] == "entregue"
+
+    # Segundo clique: nada novo, nada sai.
+    v = cliente.get("/api/contab/envio?empresa=Sopato&mes=2026-11").json()
+    assert v["nada_novo"] and v["para"] == "contas@gabinete.pt" and v["de"] == "sopato.cascais@gmail.com" and len(v["envios"]) == 1
+    assert cliente.post(u, json=corpo).status_code == 400 and len(enviados) == 1
+
+    # Entra mais uma fatura: complemento so com ela (o extrato ja foi).
+    cliente.meta = {"supplier": "Continente", "date": "2026-11-03", "amount": 45.3, "currency": "EUR"}
+    cliente.post("/api/contab/fatura?empresa=Sopato&nome=c.pdf&mes=2026-11", content=_pdf(FATURA_TXT + ["continente"]))
+    v = cliente.get("/api/contab/envio?empresa=Sopato&mes=2026-11").json()
+    assert v["complemento"] and "(complemento)" in v["assunto"] and [a["tipo"] for a in v["anexos"]] == ["fatura", "gerado", "gerado"]
+    assert cliente.post(u, json=dict(corpo, assunto=v["assunto"], corpo=v["corpo"])).json()["faturas"] == 1
+    assert len(enviados) == 2 and _sql("SELECT count(*) FROM contab_envios")[0][0] == 2

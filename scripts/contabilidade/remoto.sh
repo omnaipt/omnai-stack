@@ -15,7 +15,7 @@ fi
 [ -f static/home.html.$S ] || md5sum -c /root/base_home.md5 || { echo "ABORTADO: home.html mudou em producao"; exit 2; }
 for f in main.py services/movimentos_db.py services/faturas_db.py services/faturas_index.py workers/drive_sync.py static/faturas.html static/home.html config/bancos.json; do [ -f $f.$S ] || cp -p $f $f.$S; done
 reverter(){ echo "!! A REVERTER"; for f in main.py services/movimentos_db.py services/faturas_db.py services/faturas_index.py workers/drive_sync.py static/faturas.html static/home.html config/bancos.json; do cp -p $f.$S $f; done
-  rm -f contabilidade_api.py services/extratos.py static/contabilidade.html; docker restart omnai_agents >/dev/null; sleep 8
+  rm -f contabilidade_api.py contabilidade_envio.py services/extratos.py static/contabilidade.html; docker restart omnai_agents >/dev/null; sleep 8
   curl -s -m 10 http://127.0.0.1:8010/health | head -c 80; echo; exit 3; }
 tar xzf $T -C $A || exit 1
 grep -q contabilidade_api main.py || cat >> main.py <<'PY'
@@ -27,7 +27,7 @@ app.include_router(_contab_router)
 PY
 docker exec omnai_agents python -c "
 import ast
-for f in ('main.py','contabilidade_api.py','services/extratos.py','services/movimentos_db.py','services/faturas_db.py','services/faturas_index.py','workers/drive_sync.py'): ast.parse(open('/app/'+f).read())
+for f in ('main.py','contabilidade_api.py','contabilidade_envio.py','services/extratos.py','services/movimentos_db.py','services/faturas_db.py','services/faturas_index.py','workers/drive_sync.py'): ast.parse(open('/app/'+f).read())
 import json, contabilidade_api, services.extratos, workers.drive_sync, services.faturas_index
 json.load(open('/app/config/bancos.json'))
 print('sintaxe e imports ok')" || reverter
@@ -49,4 +49,17 @@ async def main():
 asyncio.run(main())
 PY
 docker logs --since 2m omnai_agents 2>&1 | grep -iE "error|traceback" | tail -5
+echo "-- contas de envio e ambitos dos tokens (so os ambitos):"
+docker exec -i omnai_agents python - <<'PY'
+import json
+from services import gmail
+for conta in gmail.GMAIL_ACCOUNTS:
+    try:
+        t = json.loads(gmail._token_path(conta).read_text())
+        print("  ", conta, "|", ", ".join(x.rsplit("/", 1)[-1] for x in (t.get("scopes") or [])))
+    except Exception as exc:
+        print("  ", conta, "| sem token:", type(exc).__name__)
+import contabilidade_envio as e
+print("   destino por omissao OMNAI:", e.destino_por_omissao("OMNAI"))
+PY
 echo "PUBLICADO"
