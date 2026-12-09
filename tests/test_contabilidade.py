@@ -847,3 +847,130 @@ def test_sopato_trimestral(cliente, monkeypatch):
     assert _sql("SELECT mes FROM contab_envios")[0][0] == "2026-T4"
     assert _sql("SELECT count(*) FROM faturas WHERE estado='entregue'")[0][0] == 2
     assert cliente.get("/api/contab/envio?empresa=Sopato&mes=2026-10").json()["nada_novo"] is True
+
+
+# ------------------------------------------------------- alertas que se fecham sozinhos
+
+def test_regras_de_quem_recebe_alertas_do_ciclo():
+    from services.responsabilidade_david import is_alerta_relevante as r
+    dez, jan = date(2026, 12, 9), date(2027, 1, 9)
+    assert r(tipo="deadline_contabilidade", empresa="OMNAI", hoje=dez)
+    assert not r(tipo="deadline_contabilidade", empresa="Sopato", hoje=dez)      # trimestral, dezembro nao fecha nada
+    assert r(tipo="deadline_contabilidade", empresa="Sopato", hoje=jan)          # janeiro fecha o 4.o trimestre
+    assert not r(tipo="fecho_contabilistico", empresa="Pessoal", hoje=jan)       # so registo
+    assert not r(tipo="fecho_contabilistico", empresa="Previnsa", hoje=jan)      # fora da app
+    assert not r(tipo="extracto_bancario_pend", empresa="ENI", hoje=dez) and r(tipo="extracto_bancario_pend", empresa="ENI", hoje=jan)
+    assert r(tipo="recibo_falta", empresa="Sopato", hoje=dez)                    # as rendas continuam mensais
+    assert r(tipo="email_actionable", empresa="Previnsa", hoje=dez)              # o resto nao muda
+
+
+def test_mes_do_cartao_e_decisao():
+    from services import alertas_reconciliar as a
+    assert a.mes_do_cartao({"metadata": '{"ano": 2026, "mes": 4}'}) == "2026-04"
+    assert a.mes_do_cartao({"metadata": {"mes": "2026-09"}}) == "2026-09"
+    assert a.mes_do_cartao({"metadata": {}, "titulo": "Fecho 2026-10: 6 despesa(s) Revolut sem fatura"}) == "2026-10"
+    assert a.mes_do_cartao({"metadata": None, "titulo": "sem mes"}) is None
+    em, sem = ("OMNAI", "Sopato", "ENI", "Pessoal"), ("Pessoal",)
+    mensal = {"tipo": "mensal", "meses": ["2026-11"], "rotulo": "novembro de 2026"}
+    tri = {"tipo": "trimestral", "meses": ["2026-10", "2026-11", "2026-12"], "rotulo": "4.º trimestre de 2026"}
+    aberto = {"estado": "em_falta", "movimentos": {"sem_fatura": 3}, "bancos": []}
+    entregue = {"estado": "entregue", "movimentos": {"sem_fatura": 0}, "bancos": []}
+    c = lambda tipo, emp, **m: {"tipo": tipo, "empresa": emp, "metadata": m}
+    d = a.decidir_pacote
+    assert d(c("fecho_contabilistico", "Previnsa"), "2026-11", None, None, em, sem)[0] == "dismissed"
+    assert d(c("fecho_contabilistico", "Pessoal"), "2026-11", None, None, em, sem)[0] == "dismissed"
+    assert d(c("deadline_contabilidade", "Sopato"), "2026-11", tri, aberto, em, sem) == ("dismissed", "entrega trimestral: este mês não tem fecho")
+    assert d(c("deadline_contabilidade", "Sopato"), "2026-12", tri, aberto, em, sem) is None      # dezembro fecha o trimestre
+    assert d(c("fecho_pacote", "OMNAI"), "2026-11", mensal, entregue, em, sem) == ("done", "novembro de 2026 entregue à contabilidade")
+    assert d(c("fecho_pacote", "OMNAI"), "2026-09", mensal, aberto, em, sem) is None              # por entregar: fica
+    assert d(c("deadline_contabilidade", "OMNAI", ok=True), "2026-11", mensal, aberto, em, sem)[0] == "done"
+    assert d(c("fecho_sem_fatura", "OMNAI"), "2026-11", mensal, aberto, em, sem) is None
+    assert d(c("fecho_sem_fatura", "OMNAI"), "2026-11", mensal, dict(aberto, movimentos={"sem_fatura": 0}), em, sem)[0] == "done"
+
+
+@precisa_bd
+def test_reconciliar_alertas(cliente, monkeypatch):
+    import contabilidade_api as c
+    from services import alertas_reconciliar as a, faturas_db
+    monkeypatch.setattr(c, "PERIODICIDADE", {"OMNAI": "mensal", "Sopato": "trimestral", "ENI": "trimestral"})
+    _sql("DROP TABLE IF EXISTS briefing_items")
+    _sql("""CREATE TABLE briefing_items (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), chave text UNIQUE, tipo text,
+            urgencia text, empresa text, titulo text, detalhe text, link_origem text, status text DEFAULT 'open',
+            snooze_until timestamptz, criado_em timestamptz DEFAULT now(), actualizado_em timestamptz DEFAULT now(),
+            resolvido_em timestamptz, metadata jsonb)""")
+    # OMNAI: novembro entregue, setembro por entregar.
+    _sql("""INSERT INTO faturas (empresa, mes, fornecedor, data_fatura, valor, moeda, ficheiro, estado, aviso) VALUES
+            ('OMNAI','2026-11-01','Vercel','2026-11-06',20,'USD','OMNAI/v.pdf','entregue',NULL),
+            ('OMNAI','2026-09-01','Hostinger','2026-09-08',131.88,'EUR','OMNAI/h.pdf','validada',NULL),
+            ('OMNAI','2026-12-01','Novascent','2026-12-02',30,'EUR','OMNAI/n.pdf','validada',NULL),
+            ('OMNAI','2026-12-01','Resend','2026-12-03',20,'USD','OMNAI/r.pdf','por_validar','NIF errado')""")
+    import contabilidade_envio as env
+    _sql("DROP TABLE IF EXISTS contab_envios, contab_destinos")
+    for ddl in [x for x in env.DDL.split(";") if x.strip()]:
+        _sql(ddl)
+    _sql("""INSERT INTO contab_envios (empresa, mes, para, de, assunto, anexos, enviado_em)
+            VALUES ('OMNAI','2026-11','geral@eugest.pt','david.sardinha@omnai.pt','x','[]','2026-12-09 11:40+00')""")
+    ok_id = _sql("SELECT id FROM faturas WHERE fornecedor='Novascent'")[0][0]
+    mau_id = _sql("SELECT id FROM faturas WHERE fornecedor='Resend'")[0][0]
+    cartoes = [
+        ("a", "deadline_contabilidade", "Sopato", "snoozed", "Deadline contabilidade dia 9 Abril/2026 | Sopato: ATENCAO (2/4)", {"ano": 2026, "mes": 4, "ok": False}),
+        ("b", "deadline_contabilidade", "Sopato", "open", "Deadline contabilidade dia 9 Novembro/2026 | Sopato: ATENCAO (2/4)", {"ano": 2026, "mes": 11, "ok": False}),
+        ("c", "fecho_pacote", "OMNAI", "open", "Pacote Setembro 2026 OMNAI: 5 facturas, faltam 3 sem factura, SAF-T", {"mes": "2026-09"}),
+        ("d", "fecho_pacote", "OMNAI", "open", "Pacote Novembro 2026 OMNAI", {"mes": "2026-11"}),
+        ("e", "fecho_contabilistico", "OMNAI", "open", "Fecho Novembro/2026 | OMNAI: ciclo aberto", {"ano": 2026, "mes": 11}),
+        ("f", "fecho_contabilistico", "Pessoal", "open", "Fecho Novembro/2026 | Pessoal: ciclo aberto", {"ano": 2026, "mes": 11}),
+        ("g", "fecho_contabilistico", "Previnsa", "open", "Fecho Novembro/2026 | Previnsa: ciclo aberto", {"ano": 2026, "mes": 11}),
+        ("h", "fatura_destinatario", "OMNAI", "open", "Factura novascent: em nome pessoal", {"fatura_id": str(ok_id)}),
+        ("i", "fatura_destinatario", "OMNAI", "open", "Factura resend: NIF errado", {"fatura_id": str(mau_id)}),
+        ("j", "recibo_falta", "Sopato", "open", "Emitir recibo Nectaprova | Fraccao Fração D1", {"ano": 2026, "mes": 9, "inquilino_id": "x1"}),
+        ("k", "recibo_falta", "Sopato", "open", "Emitir recibo Nectaprova | Fraccao Fração D1", {"ano": 2026, "mes": 10, "inquilino_id": "x1"}),
+        ("l", "recibo_falta", "Sopato", "open", "Emitir recibo Nectaprova | Fraccao Fração D1", {"ano": 2026, "mes": 11, "inquilino_id": "x1"}),
+        ("m", "recibo_falta", "Sopato", "open", "Emitir recibo Tiago Antunes | Fraccao Fração B", {"ano": 2026, "mes": 11, "inquilino_id": "x2"}),
+        ("n", "email_actionable", "Sopato", "open", "RENDA", {"account": "sopato.cascais@gmail.com", "thread_id": "t1"}),
+        ("o", "fecho_sem_fatura", "OMNAI", "open", "Fecho 2026-09: 3 despesa(s) Revolut sem fatura", {"mes": "2026-09", "n": 3}),
+        ("p", "deadline_contabilidade", "OMNAI", "open", "Deadline contabilidade dia 9 Setembro/2026 | OMNAI: OK (7/5)", {"ano": 2026, "mes": 9, "ok": True}),
+    ]
+    for k, tipo, emp, st, tit, md in cartoes:
+        _sql("INSERT INTO briefing_items (chave, tipo, urgencia, empresa, titulo, status, metadata) VALUES ($1,$2,'P1',$3,$4,$5,$6::jsonb)",
+             k, tipo, emp, tit, st, __import__("json").dumps(md))
+    faturas_db._pool = None
+
+    def estados():
+        return {r[0]: r[1] for r in _sql("SELECT chave, status FROM briefing_items")}
+
+    seco = asyncio.run(a.reconciliar(aplicar=False))
+    assert estados()["b"] == "open" and len(seco["fechados"]) == 11        # a seco nao muda nada
+    faturas_db._pool = None
+    r = asyncio.run(a.reconciliar(aplicar=True))
+    e = estados()
+    assert (e["a"], e["b"]) == ("dismissed", "dismissed")                  # Sopato e trimestral
+    assert (e["c"], e["d"], e["e"]) == ("open", "done", "done")            # setembro por entregar fica; novembro entregue fecha
+    assert (e["f"], e["g"]) == ("dismissed", "dismissed")                  # Pessoal e Previnsa nao tem fecho aqui
+    assert (e["h"], e["i"]) == ("done", "open")                            # so a fatura que deixou de ter problema
+    assert (e["j"], e["k"], e["l"], e["m"]) == ("dismissed", "dismissed", "open", "open")
+    assert e["n"] == "open"                                                # emails so com com_email=True
+    assert (e["o"], e["p"]) == ("done", "done")                            # sem despesas por documentar; aviso informativo
+    tit, md = _sql("SELECT titulo, metadata FROM briefing_items WHERE chave='l'")[0]
+    assert tit == "Emitir recibos Nectaprova: setembro, outubro, novembro (3 meses) | Fraccao Fração D1"
+    motivo = _sql("SELECT metadata->>'_fechado_auto' FROM briefing_items WHERE chave='d'")[0][0]
+    assert motivo == "novembro de 2026 enviado à contabilidade a 09/12"
+    assert {f["motivo"] for f in r["fechados"] if f["tipo"] == "deadline_contabilidade" and f["empresa"] == "Sopato"} == {
+        "entrega trimestral: este mês não tem fecho"}
+    # Segunda passagem: nada de novo, e o cartao agrupado mantem-se.
+    faturas_db._pool = None
+    assert asyncio.run(a.reconciliar(aplicar=True))["fechados"] == []
+
+    # Emails: fecha o que ja teve resposta.
+    monkeypatch.setattr(a, "_respondido", lambda conta, th, mid: "2026-12-04")
+    import types, sys
+    monkeypatch.setitem(sys.modules, "services.gmail", types.SimpleNamespace(GMAIL_ACCOUNTS={"sopato.cascais@gmail.com": "x"}))
+    import services
+    monkeypatch.setattr(services, "gmail", sys.modules["services.gmail"], raising=False)
+    from services import briefing_db
+
+    async def nada(*x, **k):
+        return 0
+    monkeypatch.setattr(briefing_db, "sincronizar_email_inbox", nada)
+    faturas_db._pool = None
+    r = asyncio.run(a.reconciliar(aplicar=True, com_email=True))
+    assert estados()["n"] == "done" and r["fechados"][0]["motivo"] == "respondeste nesta conversa a 2026-12-04"

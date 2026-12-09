@@ -26,7 +26,18 @@ Tipos NAO filtrados (continuam para todas as empresas):
 """
 from __future__ import annotations
 
-EMPRESAS_CONTABILIDADE_DAVID: frozenset[str] = frozenset({"OMNAI", "Sopato", "Pessoal"})
+from datetime import date
+
+EMPRESAS_CONTABILIDADE_DAVID: frozenset[str] = frozenset({"OMNAI", "Sopato", "ENI", "Pessoal"})
+
+# 09-12-2026 (David): a OMNAI fecha todos os meses; a Sopato e a ENI entregam por
+# trimestre; o Pessoal e so registo interno. Os lembretes do ciclo mensal (dias 1, 3
+# e 9) deixam de sair para quem nao tem fecho nesse mes.
+TIPOS_CICLO_MENSAL: frozenset[str] = frozenset({
+    "fecho_contabilistico", "deadline_contabilidade", "extracto_bancario_pend"})
+EMPRESAS_TRIMESTRAIS: frozenset[str] = frozenset({"Sopato", "ENI"})
+EMPRESAS_SEM_FECHO: frozenset[str] = frozenset({"Pessoal"})
+MESES_A_SEGUIR_AO_TRIMESTRE = (1, 4, 7, 10)
 
 TIPOS_CONTABILIDADE: frozenset[str] = frozenset({
     "fecho_contabilistico",
@@ -39,7 +50,7 @@ TIPOS_CONTABILIDADE: frozenset[str] = frozenset({
 })
 
 
-def is_alerta_relevante(*, tipo: str, empresa: str) -> bool:
+def is_alerta_relevante(*, tipo: str, empresa: str, hoje: date | None = None) -> bool:
     """Devolve True se o tipo+empresa devem alertar o David.
 
     Para tipos contabilisticos, so alerta se empresa estiver em
@@ -47,4 +58,9 @@ def is_alerta_relevante(*, tipo: str, empresa: str) -> bool:
     """
     if tipo in TIPOS_CONTABILIDADE and empresa not in EMPRESAS_CONTABILIDADE_DAVID:
         return False
+    if tipo in TIPOS_CICLO_MENSAL:
+        if empresa in EMPRESAS_SEM_FECHO:
+            return False
+        if empresa in EMPRESAS_TRIMESTRAIS and (hoje or date.today()).month not in MESES_A_SEGUIR_AO_TRIMESTRE:
+            return False
     return True

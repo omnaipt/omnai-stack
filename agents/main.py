@@ -1499,3 +1499,18 @@ app.include_router(_contab_router)
 # 09-12-2026: aviso trimestral para validar o e-fatura pessoal (so cria um cartao no Hoje).
 from workers import aviso_efatura_trimestral as _aviso_efatura  # noqa: E402
 WORKERS["aviso-efatura-trimestral"] = _aviso_efatura.run
+
+
+# 09-12-2026: os workers que criam alertas passam a fechar, logo a seguir, os que ja
+# estao feitos (pacote entregue, fatura corrigida, email respondido, entidade sem fecho).
+from services import alertas_reconciliar as _alertas  # noqa: E402
+for _k in ("alerta-fecho-contabilistico-dia1", "alerta-extractos-bancarios-dia3", "alerta-deadline-contabilidade-dia9",
+           "ciclo-fecho-dia1", "ciclo-fecho-dia3", "ciclo-fecho-dia9", "verificacao-recibos-sopato",
+           "revolut-sync", "fecho-pacote", "arquivo-faturas", "drive-sync"):
+    if _k in WORKERS:
+        WORKERS[_k] = _alertas.depois_de(WORKERS[_k])
+for _k in ("email-scan", "inbox-sweep-morning", "inbox-sweep-midday", "inbox-sweep-evening"):
+    if _k in WORKERS:
+        WORKERS[_k] = _alertas.depois_de(WORKERS[_k], com_email=True)
+# O briefing da manha limpa primeiro, para nao listar como prioridade o que ja esta feito.
+WORKERS["briefing-carlos"] = _alertas.depois_de(WORKERS["briefing-carlos"], com_email=True, antes=True)

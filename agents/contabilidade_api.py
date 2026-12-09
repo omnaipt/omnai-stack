@@ -274,6 +274,18 @@ async def retrato(conn, empresa: str, mes: str) -> dict:
     return e
 
 
+async def _fechar_alertas_feitos(ja: bool = False) -> None:
+    """Fecha os cartoes do Hoje que deixaram de ser verdade (ver services/alertas_reconciliar)."""
+    try:
+        from services import alertas_reconciliar
+        if ja:
+            await alertas_reconciliar.reconciliar(aplicar=True)
+        else:
+            await alertas_reconciliar.reconciliar_com_calma()
+    except Exception as exc:
+        log.warning("contab.alertas_falhou", err=str(exc)[:200])
+
+
 @router.get("/contabilidade", response_class=FileResponse)
 async def contabilidade_html():
     return FileResponse(str(_AQUI / "static" / "contabilidade.html"), media_type="text/html")
@@ -284,6 +296,7 @@ async def api_painel(mes: str | None = None):
     mes = mes or mes_anterior()
     if not RE_MES.match(mes):
         return _erro("mes invalido (AAAA-MM)")
+    await _fechar_alertas_feitos()
     pool = await _pool()
     async with pool.acquire() as conn:
         await _garantir(conn)
@@ -650,7 +663,9 @@ async def api_fatura_dados(fatura_id: str, request: Request):
     except Exception as exc:
         log.warning("contab.reconciliar_falhou", err=str(exc))
     async with pool.acquire() as conn:
-        return JSONResponse(_j({"ok": True, "fatura": await _fatura(conn, fid)}))
+        resposta = _j({"ok": True, "fatura": await _fatura(conn, fid)})
+    await _fechar_alertas_feitos(ja=True)
+    return JSONResponse(resposta)
 
 
 # ---------------------------------------------------------------- extrato
@@ -767,6 +782,7 @@ async def api_movimento_accao(mov_id: str, accao: str, nota: str | None = None, 
                           actualizado_em=now() WHERE id=$1 AND categoria='despesa'""", mid, fid)
         else:
             return _erro("accao desconhecida")
+    await _fechar_alertas_feitos(ja=True)
     return JSONResponse({"ok": True, "aplicado": r.endswith(" 1")})
 
 
@@ -783,6 +799,7 @@ async def api_entregar(empresa: str, mes: str):
             """UPDATE faturas SET estado='entregue', entregue_em=now(), actualizado_em=now()
                 WHERE empresa=$1 AND mes BETWEEN $2 AND $3 AND estado='validada' AND aviso IS NULL""",
             empresa, periodo(empresa, mes)["de"], periodo(empresa, mes)["ate"])
+    await _fechar_alertas_feitos(ja=True)
     return JSONResponse({"ok": True, "entregues": int(r.rsplit(" ", 1)[-1])})
 
 

@@ -218,11 +218,8 @@ function desenhar(d){
     '<a class="k" href="/faturas"><b>' + d.contagens.faturas + '</b><small>a validar</small></a>' +
     '</div>');
 
-  if(d.em_fecho){
-    p.push('<a class="fecho" href="/contabilidade" style="display:block;text-decoration:none;color:inherit">' +
-      '<b>Fecho contabilístico em curso</b> · dia ' + d.dia_do_mes +
-      ' de 10. Compilar, reconciliar e enviar às contabilidades.</a>');
-  }
+  // 09-12-2026: a faixa "Fecho contabilístico em curso" aparecia do dia 1 ao 10 mesmo com
+  // tudo entregue. Saiu; a linha dos Pacotes mostra o que falta de facto.
   // 09-12-2026: entrada sempre visivel para os pacotes por entidade.
   p.push('<a class="fecho" id="pacotes" href="/contabilidade" ' +
     'style="display:block;text-decoration:none;color:inherit;border-color:var(--li)">' +

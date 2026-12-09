@@ -13,9 +13,11 @@ if grep -q contabilidade_api main.py; then echo "ja publicado antes: so actualiz
   md5sum -c /root/base.md5 || { echo "ABORTADO: a producao mudou desde a copia desta manha"; exit 2; }
 fi
 [ -f static/home.html.$S ] || md5sum -c /root/base_home.md5 || { echo "ABORTADO: home.html mudou em producao"; exit 2; }
+[ -f services/responsabilidade_david.py.$S ] || md5sum -c /root/base_resp.md5 || { echo "ABORTADO: responsabilidade_david.py mudou em producao"; exit 2; }
+[ -f services/responsabilidade_david.py.$S ] || cp -p services/responsabilidade_david.py services/responsabilidade_david.py.$S
 for f in main.py services/movimentos_db.py services/faturas_db.py services/faturas_index.py workers/drive_sync.py static/faturas.html static/home.html config/bancos.json; do [ -f $f.$S ] || cp -p $f $f.$S; done
 reverter(){ echo "!! A REVERTER"; for f in main.py services/movimentos_db.py services/faturas_db.py services/faturas_index.py workers/drive_sync.py static/faturas.html static/home.html config/bancos.json; do cp -p $f.$S $f; done
-  rm -f contabilidade_api.py contabilidade_envio.py services/extratos.py static/contabilidade.html; docker restart omnai_agents >/dev/null; sleep 8
+  cp -p services/responsabilidade_david.py.$S services/responsabilidade_david.py; rm -f contabilidade_api.py contabilidade_envio.py services/alertas_reconciliar.py services/extratos.py static/contabilidade.html; docker restart omnai_agents >/dev/null; sleep 8
   curl -s -m 10 http://127.0.0.1:8010/health | head -c 80; echo; exit 3; }
 tar xzf $T -C $A || exit 1
 grep -q contabilidade_api main.py || cat >> main.py <<'PY'
@@ -30,6 +32,22 @@ grep -q aviso_efatura_trimestral main.py || cat >> main.py <<'PY'
 # 09-12-2026: aviso trimestral para validar o e-fatura pessoal (so cria um cartao no Hoje).
 from workers import aviso_efatura_trimestral as _aviso_efatura  # noqa: E402
 WORKERS["aviso-efatura-trimestral"] = _aviso_efatura.run
+PY
+grep -q alertas_reconciliar main.py || cat >> main.py <<'PY'
+
+# 09-12-2026: os workers que criam alertas passam a fechar, logo a seguir, os que ja
+# estao feitos (pacote entregue, fatura corrigida, email respondido, entidade sem fecho).
+from services import alertas_reconciliar as _alertas  # noqa: E402
+for _k in ("alerta-fecho-contabilistico-dia1", "alerta-extractos-bancarios-dia3", "alerta-deadline-contabilidade-dia9",
+           "ciclo-fecho-dia1", "ciclo-fecho-dia3", "ciclo-fecho-dia9", "verificacao-recibos-sopato",
+           "revolut-sync", "fecho-pacote", "arquivo-faturas", "drive-sync"):
+    if _k in WORKERS:
+        WORKERS[_k] = _alertas.depois_de(WORKERS[_k])
+for _k in ("email-scan", "inbox-sweep-morning", "inbox-sweep-midday", "inbox-sweep-evening"):
+    if _k in WORKERS:
+        WORKERS[_k] = _alertas.depois_de(WORKERS[_k], com_email=True)
+# O briefing da manha limpa primeiro, para nao listar como prioridade o que ja esta feito.
+WORKERS["briefing-carlos"] = _alertas.depois_de(WORKERS["briefing-carlos"], com_email=True, antes=True)
 PY
 SCH=/opt/omnai-stack/schedules/schedules.json
 [ -f $SCH.$S ] || cp -p $SCH $SCH.$S
@@ -51,7 +69,7 @@ docker exec omnai_agents python -c "import PIL, pillow_heif" 2>/dev/null || {
 docker exec omnai_agents python -c "import PIL, pillow_heif; print('Pillow', PIL.__version__)" || { echo "ABORTADO: Pillow nao instalou"; exit 5; }
 docker exec omnai_agents python -c "
 import ast
-for f in ('main.py','contabilidade_api.py','contabilidade_envio.py','services/extratos.py','services/movimentos_db.py','services/faturas_db.py','services/faturas_index.py','workers/drive_sync.py','workers/aviso_efatura_trimestral.py'): ast.parse(open('/app/'+f).read())
+for f in ('main.py','contabilidade_api.py','contabilidade_envio.py','services/extratos.py','services/movimentos_db.py','services/faturas_db.py','services/faturas_index.py','workers/drive_sync.py','workers/aviso_efatura_trimestral.py','services/alertas_reconciliar.py','services/responsabilidade_david.py'): ast.parse(open('/app/'+f).read())
 import json, contabilidade_api, services.extratos, workers.drive_sync, services.faturas_index
 json.load(open('/app/config/bancos.json'))
 print('sintaxe e imports ok')" || reverter
@@ -87,6 +105,24 @@ import contabilidade_envio as e
 for emp in ("OMNAI", "Sopato", "ENI", "Pessoal"):
     print("   por omissao", emp, e.destino_por_omissao(emp))
 print("   contas de envio:", e.contas_envio())
+PY
+echo "-- alertas: o que fecha sozinho (ja aplicado, com emails):"
+docker exec -i omnai_agents python - <<'PY'
+import asyncio, sys
+sys.stdout.reconfigure(encoding="utf-8")
+from services import alertas_reconciliar as a
+async def main():
+    r = await a.reconciliar(aplicar=True, com_email=True)
+    for f in r["fechados"]:
+        print("   %-9s %-22s %-8s %s  <- %s" % (f["estado"], f["tipo"], f["empresa"], f["titulo"][:70], f["motivo"]))
+    print("   vistos:", r["abertos_vistos"], "| fechados:", len(r["fechados"]))
+    from services import faturas_db
+    pool = await faturas_db._get_pool()
+    async with pool.acquire() as c:
+        print("   ficam abertos:")
+        for x in await c.fetch("select tipo, empresa, urgencia, criado_em::date d, left(titulo,95) t from briefing_items where status in ('open','snoozed') order by tipo, criado_em"):
+            print("     ", " | ".join(str(v) for v in x))
+asyncio.run(main())
 PY
 echo "-- aviso trimestral do e-fatura:"
 docker exec -i omnai_agents python - <<'PY'

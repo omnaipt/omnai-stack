@@ -398,5 +398,6 @@ async def api_enviar(request: Request, empresa: str, mes: str):
                    ON CONFLICT (empresa) DO UPDATE SET para=EXCLUDED.para, de=EXCLUDED.de, actualizado_em=now()""",
                 empresa, ", ".join(para), de)
     log.info("contab.enviado", empresa=empresa, mes=mes, para=para, anexos=len(ficheiros))
+    await c._fechar_alertas_feitos(ja=True)
     return JSONResponse({"ok": True, "para": para, "de": de, "anexos": len(ficheiros), "faturas": len(ids),
                          "message_id": (r or {}).get("id")})
