@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pacotes</title>
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/static/favicon-16.png">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<meta name="theme-color" content="#0d1112" media="(prefers-color-scheme:dark)">
+<meta name="theme-color" content="#f4f6f6" media="(prefers-color-scheme:light)">
+<style>
+:root{ --bg:#f6f7f9; --card:#fff; --tx:#12151a; --tx2:#5b6472; --li:#e4e7ec;
+  --al:#dc2626; --ok:#059669; --ac:#2563eb; --av:#d97706; }
+@media (prefers-color-scheme:dark){
+  :root{ --bg:#0b0d10; --card:#161a20; --tx:#e8ecf1; --tx2:#93a0b0; --li:#242a33; } }
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--tx);
+  font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  padding:env(safe-area-inset-top) 0 calc(env(safe-area-inset-bottom) + 78px)}
+header{position:sticky;top:0;z-index:10;background:var(--bg);
+  padding:16px 16px 8px;border-bottom:1px solid var(--li)}
+h1{margin:0;font-size:25px;letter-spacing:-.4px}
+.sub{color:var(--tx2);font-size:13px;margin-top:2px}
+main{padding:12px 16px;max-width:760px;margin:0 auto}
+.filtros{display:flex;gap:7px;overflow-x:auto;padding:9px 0 3px;scrollbar-width:none}
+.filtros::-webkit-scrollbar{display:none}
+.f{white-space:nowrap;font-size:13px;font-weight:600;padding:6px 12px;border-radius:99px;
+  border:1px solid var(--li);background:transparent;color:var(--tx2);cursor:pointer}
+.f.on{background:var(--ac);border-color:var(--ac);color:#fff}
+.c{background:var(--card);border:1px solid var(--li);border-radius:13px;
+  padding:12px 13px;margin-bottom:9px;position:relative}
+.c.aviso{border-color:var(--av)}
+.c.sai{opacity:0;transform:translateX(26px);transition:.2s}
+.lin{display:flex;gap:9px;align-items:baseline}
+.forn{font-weight:600;font-size:15px;flex:1;word-break:break-word}
+.val{font-weight:700;font-size:15px;white-space:nowrap}
+.meta{color:var(--tx2);font-size:12px;margin-top:3px}
+.bandeira{display:inline-block;font-size:11px;font-weight:700;color:var(--av);
+  border:1px solid var(--av);border-radius:5px;padding:1px 6px;margin-top:6px}
+.acts{display:flex;gap:7px;margin-top:10px;flex-wrap:wrap;align-items:center}
+button{font:inherit;font-size:13px;font-weight:600;padding:7px 12px;border-radius:9px;
+  border:1px solid var(--li);background:transparent;color:var(--tx2);cursor:pointer}
+button.ok{border-color:var(--ok);color:var(--ok)}
+button.no{border-color:var(--al);color:var(--al)}
+a.pdf{font-size:13px;font-weight:600;color:var(--ac);text-decoration:none;
+  padding:7px 10px;border:1px solid var(--li);border-radius:9px}
+select{font:inherit;font-size:12px;padding:6px 8px;border-radius:8px;
+  border:1px solid var(--li);background:var(--card);color:var(--tx2);margin-left:auto}
+.resumo{width:100%;border-collapse:collapse;font-size:13px;margin-top:6px}
+.resumo th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.6px;
+  color:var(--tx2);padding:6px 8px;border-bottom:1px solid var(--li)}
+.resumo td{padding:8px;border-bottom:1px solid var(--li)}
+.resumo td.n{text-align:right;font-variant-numeric:tabular-nums}
+.pend{color:var(--av);font-weight:700}
+.vazio{text-align:center;padding:52px 20px;color:var(--tx2)}
+.vazio b{display:block;font-size:18px;color:var(--tx);margin-bottom:5px}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--card);
+  border-top:1px solid var(--li);padding-bottom:env(safe-area-inset-bottom)}
+nav a{flex:1;text-align:center;padding:11px 4px;font-size:12px;font-weight:600;
+  color:var(--tx2);text-decoration:none}
+nav a.on{color:var(--ac)}
+nav b{display:block;font-size:17px;line-height:1.2}
+#erro{display:none;background:var(--al);color:#fff;padding:9px 13px;border-radius:9px;
+  font-size:13px;margin-bottom:9px}
+
+/* Ecrã largo: a barra sobe para cima e o conteúdo respira.
+   Em telemóvel fica tudo como estava, barra em baixo ao alcance do polegar. */
+@media (min-width:900px){
+  body{display:flex;flex-direction:column;min-height:100vh;
+       padding:0 0 28px}
+  nav{order:-1;position:sticky;top:0;bottom:auto;
+      border-top:none;border-bottom:1px solid var(--li);
+      justify-content:center;gap:6px;padding:0}
+  nav a{flex:none;padding:13px 22px;display:flex;align-items:baseline;gap:8px;
+        font-size:14px;border-bottom:2px solid transparent}
+  nav a.on{border-bottom-color:var(--ac)}
+  nav b{display:inline;font-size:15px;line-height:1}
+  header{position:static;padding:22px 24px 12px;width:100%;
+         max-width:900px;margin:0 auto;border-bottom:none}
+  h1{font-size:30px}
+  main{width:100%;max-width:900px;margin:0 auto;padding:4px 24px}
+}
+
+/* ---- Pacotes (09-12-2026) ---- */
+.prazo{font-size:13px;font-weight:600;padding:9px 12px;border-radius:10px;margin-bottom:11px;
+  border:1px solid var(--li);color:var(--tx2);background:var(--card)}
+.prazo.perto{border-color:var(--av);color:var(--av)}
+.prazo.passou{border-color:var(--al);color:var(--al)}
+.e{background:var(--card);border:1px solid var(--li);border-radius:13px;margin-bottom:11px;overflow:hidden}
+.e.em_falta{border-left:4px solid var(--av)}
+.e.pronto{border-left:4px solid var(--ok)}
+.e.entregue{border-left:4px solid var(--ok);opacity:.82}
+.e.sem_dados{border-left:4px solid var(--li)}
+.et{display:flex;align-items:center;gap:9px;padding:13px 13px 4px;cursor:pointer}
+.et h2{margin:0;font-size:17px;font-weight:650;flex:1}
+.selo{font-size:11px;font-weight:700;border-radius:99px;padding:2px 9px;border:1px solid currentColor;white-space:nowrap}
+.selo.em_falta{color:var(--av)} .selo.pronto,.selo.entregue{color:var(--ok)} .selo.sem_dados{color:var(--tx2)}
+.en{padding:0 13px;color:var(--tx2);font-size:13px}
+.fl{list-style:none;margin:8px 0 0;padding:0 13px}
+.fl li{font-size:14px;padding:5px 0 5px 18px;position:relative}
+.fl li::before{content:"";position:absolute;left:2px;top:12px;width:7px;height:7px;border-radius:50%;background:var(--av)}
+.fl li.ok::before{background:var(--ok)}
+.fl li.neutro::before{background:var(--tx2)}
+.fl li small{color:var(--tx2)}
+.eb{display:flex;gap:7px;flex-wrap:wrap;padding:11px 13px 13px}
+button.pri{border-color:var(--ac);color:var(--ac)}
+button[disabled]{opacity:.5}
+.det{border-top:1px solid var(--li);padding:4px 13px 13px;display:none}
+.e.aberta .det{display:block}
+.det h3{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--tx2);margin:15px 0 5px;font-weight:700}
+.l{display:flex;gap:8px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--li);flex-wrap:wrap}
+.l:last-child{border-bottom:none}
+.l .d{font-size:12px;color:var(--tx2);width:44px;flex:none;font-variant-numeric:tabular-nums}
+.l .q{flex:1;min-width:120px;font-size:14px;word-break:break-word}
+.l .q small{display:block;color:var(--tx2);font-size:12px}
+.l .v{font-weight:700;font-size:14px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.l .a{display:flex;gap:6px;width:100%;padding-left:52px;flex-wrap:wrap;align-items:center}
+.l .a button,.l .a a{font-size:12px;padding:5px 10px}
+.tag{font-size:11px;font-weight:700;border-radius:5px;padding:1px 6px;border:1px solid currentColor;white-space:nowrap}
+.tag.ok{color:var(--ok)} .tag.av{color:var(--av)} .tag.n{color:var(--tx2)}
+.nada{color:var(--tx2);font-size:13px;padding:6px 0}
+.form{display:grid;grid-template-columns:1fr 1fr;gap:7px;width:100%;padding:8px 0 2px 52px}
+.form input,.folha input,.folha select{font:inherit;font-size:16px;padding:8px 9px;border-radius:8px;
+  border:1px solid var(--li);background:var(--bg);color:var(--tx);width:100%;margin:0}
+.form .larga{grid-column:1 / -1}
+#msgs{position:fixed;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 84px);z-index:30;
+  display:flex;flex-direction:column;gap:7px;max-width:560px;margin:0 auto;pointer-events:none}
+.msg{background:var(--card);border:1px solid var(--li);border-left:4px solid var(--ac);border-radius:10px;
+  padding:10px 12px;font-size:13px;box-shadow:0 6px 22px rgba(0,0,0,.18);pointer-events:auto}
+.msg.ok{border-left-color:var(--ok)} .msg.av{border-left-color:var(--av)} .msg.al{border-left-color:var(--al)}
+.msg b{display:block;font-size:14px}
+#fundo{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:40;display:none;align-items:flex-end;justify-content:center}
+#fundo.on{display:flex}
+.folha{background:var(--card);width:100%;max-width:520px;border-radius:16px 16px 0 0;
+  padding:18px 16px calc(env(safe-area-inset-bottom) + 18px)}
+.folha h2{margin:0 0 3px;font-size:18px}
+.folha p{margin:0 0 12px;color:var(--tx2);font-size:13px}
+.folha label{display:block;font-size:12px;font-weight:600;color:var(--tx2);margin:10px 0 4px}
+.folha .eb{padding:16px 0 0}
+@media (min-width:900px){
+  #fundo{align-items:center} .folha{border-radius:16px}
+  #msgs{bottom:24px}
+  #lista{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}
+  #lista .e{margin-bottom:0} #lista .e.aberta{grid-column:1 / -1}
+}
+</style>
+<link rel="stylesheet" href="/static/omnai.css">
+</head>
+<body>
+<header>
+  <h1 style="padding-right:44px">Pacotes</h1>
+  <div class="sub" id="sub">a carregar...</div>
+  <div class="filtros" id="filtros"></div>
+</header>
+<main>
+  <div id="erro"></div>
+  <div id="prazo"></div>
+  <div id="lista"></div>
+</main>
+<div id="msgs"></div>
+<div id="fundo"><div class="folha" id="folha"></div></div>
+<input type="file" id="fFatura" accept="application/pdf,image/*,.heic,.heif" multiple hidden>
+<input type="file" id="fExtrato" accept=".csv,.txt,.xlsx,.xls,.pdf,text/csv,application/pdf" hidden>
+<nav>
+  <a href="/home"><b>·</b>Home</a>
+  <a href="/hoje"><b id="nHoje">·</b>Hoje</a>
+  <a href="/fazer"><b id="nFaz">·</b>Fazer</a>
+  <a href="/faturas" class="on"><b id="nFat">·</b>Faturas</a>
+  <a href="/empresas"><b>·</b>Empresas</a>
+  <a href="/apps"><b>·</b>Apps</a>
+</nav>
+<script>
+const esc = s => (s==null?"":String(s)).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const MESES = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
+const ABREV = ["Jan","Fev","Mar","Abr","Mai","Jun","Jul","Ago","Set","Out","Nov","Dez"];
+const SELO = {em_falta:"Em falta", pronto:"Pronto", entregue:"Entregue", sem_dados:"Sem dados"};
+let painel = null, mes = new URLSearchParams(location.search).get("mes"), aberta = null;
+let alvo = null;   // para onde vai o proximo ficheiro escolhido
+
+const dinheiro = (v,m) => v==null ? "" :
+  new Intl.NumberFormat("pt-PT",{style:"currency",currency:m||"EUR"}).format(v);
+const mesCurto = s => ABREV[+s.slice(5)-1] + " " + s.slice(0,4);
+const mesNome = s => MESES[+s.slice(5)-1];
+const dia = s => s ? s.slice(8,10) + "/" + s.slice(5,7) : "";
+const plural = (n, um, varios) => n + " " + (n === 1 ? um : varios);
+
+function msg(titulo, texto, tipo, ms){
+  const el = document.createElement("div");
+  el.className = "msg " + (tipo || "");
+  el.innerHTML = "<b>" + esc(titulo) + "</b>" + esc(texto || "");
+  document.getElementById("msgs").appendChild(el);
+  setTimeout(() => el.remove(), ms || 6500);
+  return el;
+}
+
+async function pedir(url, opcoes){
+  const r = await fetch(url, opcoes);
+  let j = null;
+  try{ j = await r.json(); }catch(e){}
+  if(!r.ok || (j && j.ok === false)) throw new Error((j && j.erro) || ("HTTP " + r.status));
+  return j;
+}
+
+/* ------------------------------------------------------------ desenho */
+
+function desenharFiltros(){
+  const el = document.getElementById("filtros");
+  el.innerHTML = "";
+  const add = (txt, on, fn) => {
+    const b = document.createElement("button");
+    b.className = "f" + (on ? " on" : ""); b.textContent = txt; b.onclick = fn; el.appendChild(b);
+  };
+  add("Validar", false, () => location.href = "/faturas");
+  add("Pacotes", true, () => {});
+  painel.meses.forEach(m => add(mesCurto(m), m === painel.mes, () => { mes = m; aberta = null; carregar(); }));
+}
+
+function desenharPrazo(){
+  const el = document.getElementById("prazo");
+  const d = painel.dias_para_prazo, p = painel.prazo;
+  const porFechar = painel.empresas.filter(e => e.estado === "em_falta" || e.estado === "sem_dados").length;
+  const quando = +p.slice(8,10) + " de " + MESES[+p.slice(5,7)-1];
+  let txt, cls = "";
+  if(!porFechar){ txt = "Fecho de " + mesNome(painel.mes) + ": tudo pronto ou entregue."; }
+  else if(d < 0){ txt = "Fecho de " + mesNome(painel.mes) + ": o prazo (" + quando + ") passou há " + plural(-d,"dia","dias") + "."; cls = "passou"; }
+  else if(d === 0){ txt = "Fecho de " + mesNome(painel.mes) + ": o prazo é hoje."; cls = "passou"; }
+  else { txt = "Fecho de " + mesNome(painel.mes) + ": " + (d === 1 ? "falta 1 dia" : "faltam " + d + " dias") + " (até " + quando + ")."; cls = d <= 3 ? "perto" : ""; }
+  el.className = "prazo " + cls; el.textContent = txt;
+}
+
+function cartao(e){
+  const el = document.createElement("div");
+  el.className = "e " + e.estado + (aberta === e.empresa ? " aberta" : "");
+  const f = e.faturas, mv = e.movimentos, noPacote = f.validadas + f.entregues;
+  let resumo = noPacote ? plural(noPacote, "fatura", "faturas") + " no pacote" : "nenhuma fatura no pacote";
+  if(f.eur) resumo += " · " + dinheiro(f.eur, "EUR");
+  if(f.usd) resumo += " · " + dinheiro(f.usd, "USD");
+  let linhas = e.faltas.map(x =>
+    "<li>" + esc(x.texto) + (x.eur ? " <small>(" + esc(dinheiro(x.eur)) + ")</small>" : "") + "</li>").join("");
+  if(mv.despesas && !mv.sem_fatura)
+    linhas += '<li class="ok">' + plural(mv.despesas, "despesa", "despesas") + " do banco, todas tratadas</li>";
+  if(e.cego && e.estado !== "sem_dados")
+    linhas += '<li class="neutro">sem movimentos do banco <small>não sei que despesas faltam documentar</small></li>';
+  if(e.estado === "sem_dados")
+    linhas = '<li class="neutro">nada carregado em ' + mesNome(e.mes) + " <small>nem faturas nem extratos</small></li>" + linhas;
+  el.innerHTML =
+    '<div class="et"><h2>' + esc(e.empresa) + '</h2><span class="selo ' + e.estado + '">' + SELO[e.estado] + '</span></div>' +
+    '<div class="en">' + esc(resumo) + '</div>' +
+    '<ul class="fl">' + linhas + '</ul>' +
+    '<div class="eb">' +
+      '<button class="pri" data-a="fatura">+ Fatura</button>' +
+      '<button class="pri" data-a="extrato">+ Extrato</button>' +
+      '<button data-a="abrir">' + (aberta === e.empresa ? "Fechar" : "Ver tudo") + '</button>' +
+    '</div><div class="det"></div>';
+  el.querySelector(".et").onclick = () => abrir(e.empresa);
+  el.querySelectorAll(".eb button").forEach(b => b.onclick = () => {
+    if(b.dataset.a === "abrir") abrir(e.empresa);
+    if(b.dataset.a === "fatura") escolherFatura(e.empresa, null);
+    if(b.dataset.a === "extrato") folhaExtrato(e);
+  });
+  if(aberta === e.empresa) desenharDetalhe(el.querySelector(".det"), e.empresa);
+  return el;
+}
+
+function linhaMovimento(m, empresa){
+  const quem = m.contraparte || m.descricao || "(sem descrição)";
+  const orig = m.valor_orig ? " · " + dinheiro(Math.abs(m.valor_orig), m.moeda_orig) : "";
+  const el = document.createElement("div");
+  el.className = "l";
+  el.innerHTML =
+    '<span class="d">' + dia(m.data) + '</span>' +
+    '<span class="q">' + esc(quem) + '<small>' + esc((m.conta_nome || "") + orig +
+        (m.descricao && m.descricao !== quem ? " · " + m.descricao : "")) + '</small></span>' +
+    '<span class="v">' + esc(dinheiro(Math.abs(m.valor), m.moeda)) + '</span>' +
+    '<div class="a"><button class="pri" data-a="juntar">Juntar fatura</button>' +
+      '<button data-a="np">Não precisa</button></div>';
+  el.querySelector('[data-a="juntar"]').onclick = () => escolherFatura(empresa, m.id);
+  el.querySelector('[data-a="np"]').onclick = () => folhaNaoPrecisa(m, empresa);
+  return el;
+}
+
+function linhaFatura(f, empresa){
+  const el = document.createElement("div");
+  el.className = "l";
+  const tags =
+    (f.estado === "entregue" ? '<span class="tag ok">entregue</span>' : "") +
+    (f.estado === "por_validar" ? '<span class="tag av">por validar</span>' : "") +
+    (f.paga ? '<span class="tag n">paga no banco</span>' : "");
+  el.innerHTML =
+    '<span class="d">' + dia(f.data_fatura) + '</span>' +
+    '<span class="q">' + esc(f.fornecedor || "(sem fornecedor)") +
+      '<small>' + (f.aviso ? esc(f.aviso) : esc(f.referencia || "")) + '</small></span>' +
+    '<span class="v">' + esc(f.valor == null ? "?" : dinheiro(f.valor, f.moeda)) + '</span>' +
+    '<div class="a">' + tags +
+      '<a class="pdf" href="/api/faturas/' + esc(f.id) + '/ficheiro" target="_blank" rel="noopener">Ver PDF</a>' +
+      (f.estado !== "entregue" ? '<button data-a="corrigir">' + (/NIF|nome pessoal/i.test(f.aviso || "") ? "Aceitar assim" : f.aviso || f.estado === "por_validar" ? "Confirmar dados" : "Corrigir") + '</button>' : "") +
+    '</div>';
+  const b = el.querySelector('[data-a="corrigir"]');
+  if(b) b.onclick = () => formCorrigir(el, f, empresa);
+  return el;
+}
+
+function formCorrigir(el, f, empresa){
+  if(el.querySelector(".form")){ el.querySelector(".form").remove(); return; }
+  const fm = document.createElement("div");
+  fm.className = "form";
+  fm.innerHTML =
+    '<input class="larga" name="fornecedor" placeholder="Fornecedor" value="' + esc(f.fornecedor || "") + '">' +
+    '<input name="data" type="date" value="' + esc(f.data_fatura || "") + '">' +
+    '<input name="valor" inputmode="decimal" placeholder="Valor" value="' + (f.valor == null ? "" : String(f.valor).replace(".", ",")) + '">' +
+    '<button class="ok larga">Está certo, entra no pacote</button>';
+  el.appendChild(fm);
+  fm.querySelector("button").onclick = async () => {
+    const d = {validar: true};
+    fm.querySelectorAll("input").forEach(i => d[i.name] = i.value.trim());
+    try{
+      await pedir("/api/contab/fatura/" + f.id + "/dados",
+        {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(d)});
+      msg("Fatura confirmada", (d.fornecedor || "") + " entra no pacote.", "ok");
+      recarregar(empresa);
+    }catch(e){ msg("Não gravei", e.message, "al"); }
+  };
+}
+
+async function desenharDetalhe(el, empresa){
+  el.innerHTML = '<div class="nada">a carregar...</div>';
+  let d;
+  try{ d = await pedir("/api/contab/detalhe?empresa=" + encodeURIComponent(empresa) + "&mes=" + painel.mes); }
+  catch(e){ el.innerHTML = '<div class="nada">Não consegui carregar: ' + esc(e.message) + '</div>'; return; }
+  el.innerHTML = "";
+  const titulo = t => { const h = document.createElement("h3"); h.textContent = t; el.appendChild(h); };
+  const nada = t => { const n = document.createElement("div"); n.className = "nada"; n.textContent = t; el.appendChild(n); };
+
+  titulo("Despesas sem fatura (" + d.sem_fatura.length + ")");
+  if(d.sem_fatura.length) d.sem_fatura.forEach(m => el.appendChild(linhaMovimento(m, empresa)));
+  else nada(d.movimentos.total ? "Todas as despesas do banco têm fatura ou foram dispensadas."
+                               : "Sem movimentos do banco neste mês. Carrega o extrato para saber o que falta.");
+
+  titulo("Faturas no pacote (" + d.lista_faturas.length + ")");
+  if(d.lista_faturas.length) d.lista_faturas.forEach(f => el.appendChild(linhaFatura(f, empresa)));
+  else nada("Nenhuma fatura de " + mesNome(painel.mes) + " nesta empresa.");
+
+  titulo("Bancos");
+  if(!d.bancos.length) nada("Nenhum banco configurado para esta empresa.");
+  d.bancos.forEach(b => {
+    const l = document.createElement("div");
+    l.className = "l";
+    let estado;
+    if(b.por_api) estado = plural(b.movimentos, "movimento", "movimentos") + " pela ligação ao banco" +
+                           (b.ficheiro ? "; PDF carregado" : "; falta o PDF oficial");
+    else if(!b.ficheiro) estado = "extrato por carregar";
+    else {
+      const x = b.extratos[b.extratos.length - 1];
+      estado = x.n_linhas ? plural(b.movimentos, "movimento", "movimentos") + " neste mês" +
+                 (x.lido_por === "ia" ? ", lidos por IA" : "") +
+                 (x.saldos_batem === true ? ", saldos conferem" : x.saldos_batem === false ? ", SALDOS NÃO CONFEREM" : "")
+               : "ficheiro guardado, movimentos não lidos" + (x.nota ? " (" + x.nota + ")" : "");
+    }
+    l.innerHTML = '<span class="q">' + esc(b.banco) + '<small>' + esc(estado) + '</small></span>' +
+      '<span class="tag ' + (b.ficheiro ? "ok" : "av") + '">' + (b.ficheiro ? "ok" : "falta") + '</span>';
+    el.appendChild(l);
+  });
+
+  if(d.dispensadas.length){
+    titulo("Dispensadas de fatura (" + d.dispensadas.length + ")");
+    d.dispensadas.forEach(m => {
+      const l = document.createElement("div"); l.className = "l";
+      l.innerHTML = '<span class="d">' + dia(m.data) + '</span><span class="q">' + esc(m.contraparte || m.descricao || "") +
+        '<small>' + esc(m.nota || "") + '</small></span><span class="v">' + esc(dinheiro(Math.abs(m.valor), m.moeda)) + '</span>' +
+        '<div class="a"><button>Afinal precisa</button></div>';
+      l.querySelector("button").onclick = async () => {
+        try{ await pedir("/api/contab/movimento/" + m.id + "/accao?accao=sem_fatura", {method:"POST"}); recarregar(empresa); }
+        catch(e){ msg("Não gravei", e.message, "al"); }
+      };
+      el.appendChild(l);
+    });
+  }
+
+  if(d.faturas.validadas){
+    const cx = document.createElement("div"); cx.className = "eb"; cx.style.padding = "16px 0 0";
+    cx.innerHTML = '<button data-p="1">Já enviei à contabilidade</button>';
+    const b = cx.querySelector("button");
+    b.onclick = async () => {
+      if(b.dataset.p === "1"){ b.dataset.p = "2"; b.className = "ok";
+        b.textContent = "Confirmar: marcar " + plural(d.faturas.validadas, "fatura", "faturas") + " como entregues"; return; }
+      try{
+        const r = await pedir("/api/contab/entregar?empresa=" + encodeURIComponent(empresa) + "&mes=" + painel.mes, {method:"POST"});
+        msg("Pacote entregue", plural(r.entregues, "fatura marcada", "faturas marcadas") + " como entregues.", "ok");
+        recarregar(empresa);
+      }catch(e){ msg("Não gravei", e.message, "al"); }
+    };
+    el.appendChild(cx);
+  }
+}
+
+function desenhar(){
+  desenharFiltros(); desenharPrazo();
+  const lista = document.getElementById("lista");
+  lista.innerHTML = "";
+  painel.empresas.forEach(e => lista.appendChild(cartao(e)));
+  const emFalta = painel.empresas.filter(e => e.estado === "em_falta" || e.estado === "sem_dados").length;
+  document.getElementById("sub").textContent = "Pacote de " + mesNome(painel.mes) + " " + painel.mes.slice(0,4) +
+    " · " + (emFalta ? plural(emFalta, "empresa por fechar", "empresas por fechar") : "tudo fechado");
+}
+
+function abrir(empresa){ aberta = (aberta === empresa ? null : empresa); desenhar(); }
+
+async function carregar(){
+  try{
+    painel = await pedir("/api/contab/painel" + (mes ? "?mes=" + mes : ""));
+    mes = painel.mes;
+    desenhar();
+  }catch(e){
+    document.getElementById("sub").textContent = "sem ligação ao servidor";
+    const er = document.getElementById("erro"); er.textContent = "Não consegui carregar: " + e.message; er.style.display = "block";
+  }
+}
+const recarregar = empresa => { if(empresa) aberta = empresa; return carregar(); };
+
+/* ------------------------------------------------------------ folhas */
+
+function folha(html){
+  document.getElementById("folha").innerHTML = html;
+  document.getElementById("fundo").classList.add("on");
+  return document.getElementById("folha");
+}
+const fecharFolha = () => document.getElementById("fundo").classList.remove("on");
+document.getElementById("fundo").onclick = ev => { if(ev.target.id === "fundo") fecharFolha(); };
+
+function folhaNaoPrecisa(m, empresa){
+  const f = folha('<h2>Não precisa de fatura</h2><p>' + esc(m.contraparte || m.descricao || "") + " · " +
+    esc(dinheiro(Math.abs(m.valor), m.moeda)) + '</p><label>Porquê (fica registado para a contabilidade)</label>' +
+    '<input id="npNota" placeholder="ex.: transferência entre contas, salário, imposto">' +
+    '<div class="eb"><button class="ok" id="npOk">Dispensar</button><button id="npNao">Cancelar</button></div>');
+  f.querySelector("#npNao").onclick = fecharFolha;
+  f.querySelector("#npOk").onclick = async () => {
+    try{
+      await pedir("/api/contab/movimento/" + m.id + "/accao?accao=nao_precisa&nota=" +
+                  encodeURIComponent(f.querySelector("#npNota").value.trim()), {method:"POST"});
+      fecharFolha(); recarregar(empresa);
+    }catch(e){ msg("Não gravei", e.message, "al"); }
+  };
+}
+
+function folhaExtrato(e){
+  const conhecidos = (painel.bancos[e.empresa] || []);
+  const opcoes = conhecidos.map(b => "<option>" + esc(b) + "</option>").join("") + '<option value="">Outro banco...</option>';
+  const meses = painel.meses.map(m => '<option value="' + m + '"' + (m === painel.mes ? " selected" : "") + ">" + mesCurto(m) + "</option>").join("");
+  const f = folha('<h2>Extrato · ' + esc(e.empresa) + '</h2>' +
+    '<p>CSV e Excel (.xlsx) são lidos na hora. O PDF é lido por IA e conferido pelos saldos. O ficheiro original fica guardado para a contabilidade.</p>' +
+    '<label>Banco</label><select id="exBanco">' + opcoes + '</select>' +
+    '<input id="exOutro" placeholder="Nome do banco" style="display:none;margin-top:7px">' +
+    '<label>Mês do extrato</label><select id="exMes">' + meses + '</select>' +
+    '<div class="eb"><button class="ok" id="exOk">Escolher ficheiro</button><button id="exNao">Cancelar</button></div>');
+  const sel = f.querySelector("#exBanco"), outro = f.querySelector("#exOutro");
+  const acerta = () => outro.style.display = sel.value ? "none" : "block";
+  sel.onchange = acerta; acerta();
+  f.querySelector("#exNao").onclick = fecharFolha;
+  f.querySelector("#exOk").onclick = () => {
+    const banco = (sel.value || outro.value).trim();
+    if(!banco){ outro.focus(); return; }
+    alvo = {empresa: e.empresa, banco, mes: f.querySelector("#exMes").value};
+    document.getElementById("fExtrato").click();
+  };
+}
+
+/* ----------------------------------------------------------- envios */
+
+function escolherFatura(empresa, movimento){
+  alvo = {empresa, movimento};
+  document.getElementById("fFatura").click();
+}
+
+document.getElementById("fFatura").onchange = async ev => {
+  const ficheiros = [...ev.target.files]; ev.target.value = "";
+  if(!alvo || !ficheiros.length) return;
+  const {empresa, movimento} = alvo;
+  for(const fic of ficheiros){
+    const espera = msg("A ler " + fic.name, "pode demorar uns segundos...", "", 120000);
+    try{
+      const q = "/api/contab/fatura?empresa=" + encodeURIComponent(empresa) + "&nome=" + encodeURIComponent(fic.name) +
+                "&mes=" + painel.mes + (movimento && ficheiros.length === 1 ? "&movimento_id=" + movimento : "");
+      const r = await pedir(q, {method:"POST", headers:{"Content-Type": fic.type || "application/octet-stream"}, body: fic});
+      espera.remove();
+      const f = r.fatura || {};
+      const que = (f.fornecedor || "sem fornecedor") + " · " + (f.data_fatura ? dia(f.data_fatura) : "sem data") + " · " +
+                  (f.valor == null ? "sem valor" : dinheiro(f.valor, f.moeda));
+      if(r.repetida) msg("Já estava carregada", que + (f.mes ? " (pacote de " + mesCurto(f.mes) + ")" : ""), "av");
+      else if(r.recibo) msg("É um recibo, não a fatura", que + ". Ficou guardado mas não entra no pacote.", "av", 9000);
+      else if(f.estado === "por_validar") msg("Carregada, falta confirmar", que + ". " + (f.aviso || ""), "av", 10000);
+      else msg("Fatura no pacote" + (f.mes && f.mes !== painel.mes ? " de " + mesCurto(f.mes) : ""),
+               que + (f.paga ? " · casada com o pagamento no banco" : ""), "ok");
+    }catch(e){ espera.remove(); msg("Falhou: " + fic.name, e.message, "al", 10000); }
+  }
+  recarregar(empresa);
+};
+
+document.getElementById("fExtrato").onchange = async ev => {
+  const fic = ev.target.files[0]; ev.target.value = "";
+  if(!alvo || !fic) return;
+  const {empresa, banco, mes: m} = alvo;
+  fecharFolha();
+  const espera = msg("A ler o extrato", fic.name + " (um PDF pode demorar um minuto)", "", 240000);
+  try{
+    const q = "/api/contab/extrato?empresa=" + encodeURIComponent(empresa) + "&banco=" + encodeURIComponent(banco) +
+              "&mes=" + m + "&nome=" + encodeURIComponent(fic.name);
+    const r = await pedir(q, {method:"POST", headers:{"Content-Type": fic.type || "application/octet-stream"}, body: fic});
+    espera.remove();
+    if(r.repetido) msg("Este ficheiro já tinha sido carregado", "Nada mudou.", "av");
+    else if(r.lido_por === "api") msg("PDF do extrato guardado", banco + ": os movimentos já vêm pela ligação ao banco.", "ok");
+    else if(!r.linhas) msg("Ficheiro guardado, movimentos não lidos", r.aviso || "formato não reconhecido", "av", 12000);
+    else msg(plural(r.linhas, "movimento lido", "movimentos lidos") + " (" + r.novas + " novos)",
+             (r.casadas ? plural(r.casadas, "despesa casada", "despesas casadas") + " com fatura. " : "") +
+             (r.saldos_batem === true ? "Saldos conferem. " : r.saldos_batem === false ? "ATENÇÃO: os saldos não conferem, confirma o extrato. " : "") +
+             (r.fora_do_mes ? plural(r.fora_do_mes, "movimento é", "movimentos são") + " de outro mês. " : ""),
+             r.saldos_batem === false ? "av" : "ok", 12000);
+  }catch(e){ espera.remove(); msg("Não consegui carregar o extrato", e.message, "al", 12000); }
+  recarregar(empresa);
+};
+
+fetch("/api/fazer").then(r => r.json()).then(d => document.getElementById("nFaz").textContent = (d.itens || []).length).catch(() => {});
+fetch("/api/hoje?limit=100").then(r => r.json()).then(d => document.getElementById("nHoje").textContent = (d.items || []).length).catch(() => {});
+fetch("/api/faturas/resumo").then(r => r.json())
+  .then(d => document.getElementById("nFat").textContent = (d.linhas || []).reduce((s,x) => s + x.por_validar, 0)).catch(() => {});
+
+carregar();
+if("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(()=>{});
+</script>
+</body>
+</html>

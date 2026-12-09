@@ -1,0 +1,521 @@
+"""Testes do modulo de pacotes contabilisticos (09-12-2026).
+
+Parte 1: leitura de extratos, funcoes puras.
+Parte 2: API contra um Postgres verdadeiro (POSTGRES_DSN), com o modelo e o Drive
+         substituidos: nenhuma chamada sai para fora.
+
+Correr:  POSTGRES_DSN=postgresql://postgres@/omnai?host=/tmp/pg&port=5544 \
+         FATURAS_DIR=/tmp/faturas_teste pytest tests/test_contabilidade.py -q
+"""
+import asyncio
+import io
+import os
+import sys
+import zipfile
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+RAIZ = Path(__file__).resolve().parents[1] / "agents"
+sys.path.insert(0, str(RAIZ))
+os.environ.setdefault("FATURAS_DIR", "/tmp/faturas_teste")
+os.environ.setdefault("ANTHROPIC_API_KEY", "teste")
+Path(os.environ["FATURAS_DIR"]).mkdir(parents=True, exist_ok=True)
+
+from services import extratos  # noqa: E402
+
+D = Decimal
+
+
+# ------------------------------------------------------------ valores e datas
+
+@pytest.mark.parametrize("txt,esperado", [
+    ("1.234,56", "1234.56"), ("-1 234,56 EUR", "-1234.56"), ("(12,00)", "-12.00"),
+    ("12,00-", "-12.00"), ("1234.56", "1234.56"), ("12,5", "12.50"), ("1.234", "1234.00"),
+    ("0.500", "0.50"), ("45,00 D", "-45.00"), ("45,00 C", "45.00"), ("€ 9,99", "9.99"),
+    ("1,234.56", "1234.56"), ("−18,00", "-18.00"), ("+3,10", "3.10"),
+])
+def test_ler_valor(txt, esperado):
+    assert extratos.ler_valor(txt) == D(esperado)
+
+
+@pytest.mark.parametrize("txt", ["", "abc", "12/11/2026", "-", None])
+def test_ler_valor_recusa(txt):
+    assert extratos.ler_valor(txt) is None
+
+
+@pytest.mark.parametrize("txt,esperado", [
+    ("05-11-2026", date(2026, 11, 5)), ("5/11/2026", date(2026, 11, 5)), ("2026-11-05", date(2026, 11, 5)),
+    ("05.11.26", date(2026, 11, 5)), ("2026-11-05T10:22:00Z", date(2026, 11, 5)), ("46331", date(2026, 11, 5)),
+])
+def test_ler_data(txt, esperado):
+    assert extratos.ler_data(txt) == esperado
+
+
+def test_ler_data_recusa():
+    assert extratos.ler_data("31-02-2026") is None
+    assert extratos.ler_data("total") is None
+    assert extratos.ler_data("123") is None
+
+
+# ------------------------------------------------------------------- CSV
+
+CSV_DEB_CRED = (
+    "Millennium bcp;;;;;\r\n"
+    "Conta;PT50 0033 0000 1234;;;;\r\n"
+    "Período;01-11-2026 a 30-11-2026;;;;\r\n"
+    ";;;;;\r\n"
+    "Data lançamento;Data valor;Descrição;Débito;Crédito;Saldo contabilístico\r\n"
+    "03-11-2026;03-11-2026;COMPRA 4521 CONTINENTE MAFRA;45,30;;954,70\r\n"
+    "05-11-2026;05-11-2026;TRF P/ Hostinger International;120,00;;834,70\r\n"
+    "10-11-2026;10-11-2026;TRF DE CLIENTE ABC LDA;;1.500,00;2.334,70\r\n"
+    "15-11-2026;15-11-2026;COMISSAO MANUTENCAO DE CONTA;7,99;;2.326,71\r\n"
+    "15-11-2026;15-11-2026;IMPOSTO DO SELO;0,32;;2.326,39\r\n"
+    "20-11-2026;20-11-2026;PAG SERV 21234 SEGURANCA SOCIAL;310,00;;2.016,39\r\n"
+    "Saldo final;;;;;2.016,39\r\n"
+).encode("cp1252")
+
+
+def test_csv_debito_credito_com_preambulo():
+    r = extratos.linhas_de_tabela(extratos.tabela_de_csv(CSV_DEB_CRED))
+    assert r["erro"] is None
+    l = r["linhas"]
+    assert len(l) == 6
+    assert l[0] == {"data": date(2026, 11, 3), "descricao": "COMPRA 4521 CONTINENTE MAFRA",
+                    "valor": D("-45.30"), "saldo": D("954.70")}
+    assert l[2]["valor"] == D("1500.00")
+    assert sum(x["valor"] for x in l) == D("1016.39")
+    assert extratos.saldos_batem(l) is True
+
+
+CSV_MONTANTE = (
+    "Data mov.,Data valor,Descrição,Montante,Saldo\n"
+    "\"2026-11-28\",\"2026-11-28\",\"LEVANTAMENTO ATM\",\"-60,00\",\"440,00\"\n"
+    "\"2026-11-12\",\"2026-11-12\",\"COMPRA GALP MAFRA\",\"-55,10\",\"500,00\"\n"
+    "\"2026-11-02\",\"2026-11-02\",\"TRANSFERENCIA DE JOAO\",\"555,10\",\"555,10\"\n"
+).encode("utf-8")
+
+
+def test_csv_montante_com_virgulas_e_ordem_inversa():
+    r = extratos.linhas_de_tabela(extratos.tabela_de_csv(CSV_MONTANTE))
+    assert [x["valor"] for x in r["linhas"]] == [D("-60.00"), D("-55.10"), D("555.10")]
+    assert extratos.saldos_batem(r["linhas"]) is True   # extrato do mais recente para o mais antigo
+
+
+def test_saldos_detectam_linha_em_falta():
+    l = extratos.linhas_de_tabela(extratos.tabela_de_csv(CSV_DEB_CRED))["linhas"]
+    del l[3]
+    assert extratos.saldos_batem(l) is False
+
+
+def test_sem_cabecalho_infere_colunas():
+    dados = "03/11/2026;COMPRA LIDL;-12,40;987,60\n04/11/2026;COMPRA BP;-40,00;947,60\n".encode()
+    r = extratos.linhas_de_tabela(extratos.tabela_de_csv(dados))
+    assert [(x["data"].day, x["valor"]) for x in r["linhas"]] == [(3, D("-12.40")), (4, D("-40.00"))]
+    assert r["linhas"][0]["descricao"] == "COMPRA LIDL"
+
+
+def test_ficheiro_sem_tabela_da_erro_e_nao_linhas():
+    r = extratos.linhas_de_tabela(extratos.tabela_de_csv(b"ola\nisto nao e um extrato\n"))
+    assert r["linhas"] == [] and r["erro"]
+
+
+# ------------------------------------------------------------ XLSX e HTML
+
+def _xlsx(linhas):
+    """XLSX minimo: strings partilhadas para texto, numeros em bruto."""
+    partilhadas, folha = [], []
+    for i, linha in enumerate(linhas, 1):
+        cs = []
+        for j, v in enumerate(linha):
+            ref = "%s%d" % (chr(65 + j), i)
+            if v is None:
+                continue
+            if isinstance(v, (int, float)):
+                cs.append('<c r="%s"><v>%s</v></c>' % (ref, v))
+            else:
+                partilhadas.append(v)
+                cs.append('<c r="%s" t="s"><v>%d</v></c>' % (ref, len(partilhadas) - 1))
+        folha.append('<row r="%d">%s</row>' % (i, "".join(cs)))
+    ns = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w") as z:
+        z.writestr("xl/sharedStrings.xml", "<sst %s>%s</sst>" % (
+            ns, "".join("<si><t>%s</t></si>" % s for s in partilhadas)))
+        z.writestr("xl/worksheets/sheet1.xml", "<worksheet %s><sheetData>%s</sheetData></worksheet>" % (
+            ns, "".join(folha)))
+    return b.getvalue()
+
+
+def test_xlsx_com_datas_em_numero_de_serie():
+    dados = _xlsx([
+        ["Caixa Geral de Depositos"],
+        ["Data mov.", "Data valor", "Descrição", "Débito", "Crédito", "Saldo contabilístico"],
+        [46329, 46329, "COMPRA WORTEN", 199.99, None, 800.01],
+        [46331, 46331, "TRF Cliente XPTO", None, 1000, 1800.01],
+    ])
+    assert extratos.formato_de(dados, "extrato.xlsx") == "xlsx"
+    r = extratos.linhas_de_tabela(extratos.tabela_de_xlsx(dados))
+    assert r["linhas"] == [
+        {"data": date(2026, 11, 3), "descricao": "COMPRA WORTEN", "valor": D("-199.99"), "saldo": D("800.01")},
+        {"data": date(2026, 11, 5), "descricao": "TRF Cliente XPTO", "valor": D("1000.00"), "saldo": D("1800.01")},
+    ]
+
+
+def test_html_disfarcado_de_xls():
+    dados = ("<html><body><table><tr><th>Data</th><th>Descritivo</th><th>Valor</th></tr>"
+             "<tr><td>07-11-2026</td><td>DD EDP COMERCIAL</td><td>-84,12</td></tr></table></body></html>").encode()
+    assert extratos.formato_de(dados, "mov.xls") == "html"
+    r = extratos.linhas_de_tabela(extratos.tabela_de_html(dados))
+    assert r["linhas"][0]["valor"] == D("-84.12") and r["linhas"][0]["descricao"] == "DD EDP COMERCIAL"
+
+
+def test_xls_binario_antigo_e_recusado_com_mensagem():
+    r = asyncio.run(extratos.ler(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\0" * 200, "extrato.xls"))
+    assert r["linhas"] == [] and "CSV" in r["erro"]
+
+
+# --------------------------------------------------------- categorias e chaves
+
+@pytest.mark.parametrize("desc,valor,cat,estado", [
+    ("COMPRA 4521 CONTINENTE MAFRA", "-45.30", "despesa", "por_casar"),
+    ("COMISSAO MANUTENCAO DE CONTA", "-7.99", "taxa", "nao_precisa"),
+    ("IMPOSTO DO SELO", "-0.32", "taxa", "nao_precisa"),
+    ("PAG SERV 21234 SEGURANCA SOCIAL", "-310.00", "estado", "nao_precisa"),
+    ("TRF VENCIMENTO NOVEMBRO JOAO", "-900.00", "salario", "nao_precisa"),
+    ("TRF DE CLIENTE ABC", "1500.00", "receita", "nao_precisa"),
+    ("TRANSFERENCIA ENTRE CONTAS", "-2000.00", "interno", "nao_precisa"),
+    ("TRF P/ Hostinger International", "-120.00", "despesa", "por_casar"),
+    ("PIVA SERVICOS LDA", "-50.00", "despesa", "por_casar"),          # 'iva' dentro de uma palavra nao conta
+])
+def test_categorizar(desc, valor, cat, estado):
+    c, e, _ = extratos.categorizar(desc, D(valor))
+    assert (c, e) == (cat, estado)
+
+
+def test_contraparte():
+    assert extratos.contraparte_de("COMPRA 4521 CONTINENTE MAFRA") == "CONTINENTE MAFRA"
+    assert extratos.contraparte_de("TRF P/ Hostinger International") == "Hostinger International"
+
+
+def test_chaves_estaveis_e_distintas():
+    l = extratos.linhas_de_tabela(extratos.tabela_de_csv(CSV_DEB_CRED))["linhas"]
+    a = extratos.chaves_unicas(l, "Sopato", "Millennium BCP")
+    assert a == extratos.chaves_unicas(l, "Sopato", "Millennium BCP") and len(set(a)) == len(a)
+    assert set(a).isdisjoint(extratos.chaves_unicas(l, "JMSoares", "Millennium BCP"))
+    # sem saldo, dois cafes iguais no mesmo dia sao dois movimentos
+    iguais = [{"data": date(2026, 11, 3), "descricao": "CAFE", "valor": D("-1.20"), "saldo": None}] * 2
+    assert len(set(extratos.chaves_unicas(iguais, "OMNAI", "BCP"))) == 2
+
+
+# -------------------------------------------------------------------- PDF
+
+def _pdf(texto_linhas):
+    from pypdf import PdfWriter
+    from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+    w = PdfWriter()
+    pag = w.add_blank_page(width=595, height=842)
+    fonte = DictionaryObject({NameObject("/Type"): NameObject("/Font"), NameObject("/Subtype"): NameObject("/Type1"),
+                              NameObject("/BaseFont"): NameObject("/Helvetica")})
+    pag[NameObject("/Resources")] = DictionaryObject({NameObject("/Font"): DictionaryObject(
+        {NameObject("/F1"): w._add_object(fonte)})})
+    ops = ["BT /F1 10 Tf 40 800 Td 14 TL"] + ["(%s) Tj T*" % t.replace("(", "[").replace(")", "]") for t in texto_linhas] + ["ET"]
+    s = DecodedStreamObject()
+    s.set_data("\n".join(ops).encode("latin-1"))
+    pag[NameObject("/Contents")] = w._add_object(s)
+    b = io.BytesIO()
+    w.write(b)
+    return b.getvalue()
+
+
+def test_pdf_pelo_modelo_com_saldos_conferidos():
+    pdf = _pdf(["EXTRATO 11/2026", "03-11 COMPRA LIDL 12,40 987,60", "04-11 COMPRA BP 40,00 947,60",
+                "09-11 TRF CLIENTE 100,00 1047,60"])
+    visto = {}
+
+    async def falso(system, prompt, max_tokens):
+        visto["prompt"] = prompt
+        return ('```json\n{"linhas":[{"data":"2026-11-03","descricao":"COMPRA LIDL","valor":-12.40,"saldo":987.60},'
+                '{"data":"2026-11-04","descricao":"COMPRA BP","valor":-40.00,"saldo":947.60},'
+                '{"data":"2026-11-09","descricao":"TRF CLIENTE","valor":100.00,"saldo":1047.60}]}\n```')
+
+    r = asyncio.run(extratos.ler(pdf, "extrato.pdf", gerar=falso))
+    assert "COMPRA LIDL" in visto["prompt"]
+    assert r["lido_por"] == "ia" and len(r["linhas"]) == 3 and r["saldos_batem"] is True
+
+
+def test_pdf_modelo_que_perde_uma_linha_fica_assinalado():
+    pdf = _pdf(["03-11 COMPRA LIDL 12,40 987,60"])
+
+    async def falso(system, prompt, max_tokens):
+        return ('{"linhas":[{"data":"2026-11-03","descricao":"A","valor":-12.40,"saldo":987.60},'
+                '{"data":"2026-11-09","descricao":"C","valor":100.00,"saldo":1047.60},'
+                '{"data":"2026-11-10","descricao":"D","valor":-1.00,"saldo":1046.60}]}')
+
+    r = asyncio.run(extratos.ler(pdf, "extrato.pdf", gerar=falso))
+    assert r["saldos_batem"] is False
+
+
+def test_pdf_sem_texto_pede_outro_formato():
+    from pypdf import PdfWriter
+    w = PdfWriter()
+    w.add_blank_page(width=100, height=100)
+    b = io.BytesIO()
+    w.write(b)
+    r = asyncio.run(extratos.ler(b.getvalue(), "digitalizado.pdf"))
+    assert r["linhas"] == [] and "CSV" in r["erro"]
+
+
+# ----------------------------------------------------------------- avaliar
+
+def _retrato(**k):
+    base = {"faturas": {"por_validar": 0, "validadas": 0, "entregues": 0, "com_aviso": 0},
+            "movimentos": {"total": 0, "despesas": 0, "sem_fatura": 0, "sem_fatura_eur": 0.0},
+            "bancos": []}
+    for chave, v in k.items():
+        base[chave].update(v) if isinstance(v, dict) else base.__setitem__(chave, v)
+    return base
+
+
+def test_avaliar():
+    import contabilidade_api as c
+    assert c.avaliar(_retrato())["estado"] == "sem_dados"
+    r = c.avaliar(_retrato(faturas={"validadas": 6}, bancos=[
+        {"banco": "Millennium BCP", "por_api": False, "ficheiro": False}]))
+    assert r["estado"] == "em_falta" and r["faltas"][0]["texto"] == "extrato Millennium BCP" and r["cego"]
+    r = c.avaliar(_retrato(faturas={"validadas": 6}, movimentos={"total": 20, "despesas": 9, "sem_fatura": 2,
+                                                                 "sem_fatura_eur": 71.5},
+                           bancos=[{"banco": "Revolut Business", "por_api": True, "ficheiro": False}]))
+    assert [f["tipo"] for f in r["faltas"]] == ["sem_fatura", "extrato"]
+    assert r["faltas"][1]["texto"] == "PDF do extrato Revolut Business" and not r["cego"]
+    ok = _retrato(faturas={"validadas": 6}, movimentos={"total": 20, "despesas": 6},
+                  bancos=[{"banco": "X", "por_api": False, "ficheiro": True}])
+    assert c.avaliar(ok)["estado"] == "pronto"
+    ok["faturas"].update(validadas=0, entregues=6)
+    assert c.avaliar(ok)["estado"] == "entregue"
+
+
+def test_prazo_e_mes_anterior():
+    import contabilidade_api as c
+    assert c.prazo("2026-11") == date(2026, 12, 10)
+    assert c.prazo("2026-12") == date(2027, 1, 10)
+    assert c.mes_anterior(date(2027, 1, 3)) == "2026-12"
+    assert c.limites("2028-02") == (date(2028, 2, 1), date(2028, 2, 29))
+
+
+# ===================================================================== API
+
+DSN = os.getenv("POSTGRES_DSN")
+precisa_bd = pytest.mark.skipif(not DSN, reason="POSTGRES_DSN nao definido")
+
+
+@pytest.fixture()
+def cliente(monkeypatch):
+    import asyncpg
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    import contabilidade_api as c
+    from services import briefing_db, faturas_db, invoices, movimentos_db
+    from workers import drive_sync
+
+    async def limpar():
+        conn = await asyncpg.connect(DSN)
+        await movimentos_db_ddl(conn)
+        await conn.execute("TRUNCATE movimentos_bancarios, extratos_bancarios, faturas CASCADE")
+        await conn.close()
+
+    async def movimentos_db_ddl(conn):
+        await conn.execute(movimentos_db.DDL)
+        await conn.execute(extratos.DDL)
+
+    asyncio.run(limpar())
+    raiz = Path(os.environ["FATURAS_DIR"])
+    for f in raiz.rglob("*"):
+        if f.is_file():
+            f.unlink()
+
+    for m in (faturas_db, movimentos_db, briefing_db):
+        monkeypatch.setattr(m, "POSTGRES_DSN", DSN, raising=False)
+        monkeypatch.setattr(m, "_pool", None, raising=False)
+    monkeypatch.setattr(c, "_tabelas_ok", False)
+
+    caixa = {}
+
+    async def meta_falsa(pdf_bytes, hint_from="", hint_subject=""):
+        return dict(caixa['tc'].meta)
+    monkeypatch.setattr(invoices, "extract_metadata", meta_falsa)
+
+    async def foto_falsa(dados):
+        return dict(caixa['tc'].meta, e_documento_fiscal=True, legivel=True, tipo="fatura", customer_nif="519270592")
+    monkeypatch.setattr(drive_sync, "ler_foto", foto_falsa)
+
+    app = FastAPI()
+    app.include_router(c.router)
+    with TestClient(app) as tc:
+        tc.meta = {}
+        caixa['tc'] = tc
+        yield tc
+
+
+def _sql(q, *a):
+    import asyncpg
+
+    async def f():
+        conn = await asyncpg.connect(DSN)
+        try:
+            return await conn.fetch(q, *a)
+        finally:
+            await conn.close()
+    return asyncio.run(f())
+
+
+FATURA_TXT = ["FATURA FT 2026/118", "Hostinger International Ltd", "Cliente: OMNAI Consulting Lda",
+              "NIF 519270592", "Data 2026-11-05", "Total 120,00 EUR", "IVA 23%"]
+
+
+@precisa_bd
+def test_fluxo_extrato_depois_fatura(cliente):
+    # 1. Sem nada: quatro empresas sem dados.
+    p = cliente.get("/api/contab/painel?mes=2026-11").json()
+    assert [e["empresa"] for e in p["empresas"]] == ["OMNAI", "Previnsa", "JMSoares", "Sopato"]
+    assert {e["estado"] for e in p["empresas"]} == {"sem_dados"}
+    assert p["prazo"] == "2026-12-10"
+
+    # 2. Extrato da Sopato: 6 linhas, 2 despesas que pedem fatura.
+    r = cliente.post("/api/contab/extrato?empresa=Sopato&banco=Millennium%20BCP&mes=2026-11&nome=nov.csv",
+                     content=CSV_DEB_CRED).json()
+    assert r["ok"] and r["linhas"] == 6 and r["novas"] == 6 and r["saldos_batem"] is True and r["lido_por"] == "regras"
+    assert r["drive"] is False            # sem token do Drive nos testes: falha sem partir o pedido
+    s = next(e for e in cliente.get("/api/contab/painel?mes=2026-11").json()["empresas"] if e["empresa"] == "Sopato")
+    assert s["estado"] == "em_falta" and s["movimentos"]["sem_fatura"] == 2
+    assert s["movimentos"]["sem_fatura_eur"] == pytest.approx(165.30)
+    assert [f["tipo"] for f in s["faltas"]] == ["sem_fatura"]      # o extrato ja nao falta
+    assert s["bancos"][0]["ficheiro"] and s["bancos"][0]["movimentos"] == 6
+
+    # 3. O mesmo ficheiro outra vez nao duplica; um extrato sobreposto so traz o que e novo.
+    assert cliente.post("/api/contab/extrato?empresa=Sopato&banco=Millennium%20BCP&mes=2026-11&nome=nov.csv",
+                        content=CSV_DEB_CRED).json()["repetido"] is True
+    mais = CSV_DEB_CRED.replace(b"Saldo final", "25-11-2026;25-11-2026;COMPRA LEROY MERLIN;16,39;;2.000,00\r\nSaldo final".encode("cp1252"))
+    r2 = cliente.post("/api/contab/extrato?empresa=Sopato&banco=Millennium%20BCP&mes=2026-11&nome=nov2.csv",
+                      content=mais).json()
+    assert r2["linhas"] == 7 and r2["novas"] == 1
+
+    # 4. Fatura da Hostinger carregada em PDF: validada e casada com a transferencia de 120.
+    cliente.meta = {"supplier": "Hostinger International", "date": "2026-11-05", "amount": 120.0,
+                    "currency": "EUR", "invoice_number": "FT 2026/118"}
+    f = cliente.post("/api/contab/fatura?empresa=Sopato&nome=hostinger.pdf&mes=2026-11", content=_pdf(FATURA_TXT)).json()
+    assert f["ok"] and f["fatura"]["estado"] == "validada" and f["fatura"]["paga"] is True
+    assert f["fatura"]["mes"] == "2026-11" and f["fatura"]["valor"] == 120.0
+    assert (Path(os.environ["FATURAS_DIR"]) / f["fatura"]["ficheiro"]).is_file()
+    d = cliente.get("/api/contab/detalhe?empresa=Sopato&mes=2026-11").json()
+    assert [m["descricao"] for m in d["sem_fatura"]] == ["COMPRA 4521 CONTINENTE MAFRA", "COMPRA LEROY MERLIN"]
+    assert d["lista_faturas"][0]["paga"] is True
+
+    # 5. A mesma fatura outra vez e reconhecida.
+    assert cliente.post("/api/contab/fatura?empresa=Sopato&nome=outra.pdf", content=_pdf(FATURA_TXT)).json()["repetida"] is True
+
+    # 6. Juntar fatura directamente a um movimento, mesmo com valor diferente (talao parcial).
+    mov = next(m for m in d["sem_fatura"] if "CONTINENTE" in m["descricao"])
+    cliente.meta = {"supplier": "Continente", "date": "2026-11-03", "amount": 44.0, "currency": "EUR"}
+    f2 = cliente.post("/api/contab/fatura?empresa=Sopato&nome=talao.jpg&movimento_id=%s" % mov["id"],
+                      content=_jpeg()).json()
+    assert f2["origem"] == "foto" and f2["fatura"]["paga"] is True
+
+    # 7. Dispensar a ultima e voltar atras.
+    ultimo = cliente.get("/api/contab/detalhe?empresa=Sopato&mes=2026-11").json()["sem_fatura"]
+    assert len(ultimo) == 1
+    assert cliente.post("/api/contab/movimento/%s/accao?accao=nao_precisa&nota=material%%20obra" % ultimo[0]["id"]).json()["aplicado"]
+    s = cliente.get("/api/contab/detalhe?empresa=Sopato&mes=2026-11").json()
+    assert s["estado"] == "pronto" and s["dispensadas"][0]["nota"] == "material obra"
+    cliente.post("/api/contab/movimento/%s/accao?accao=sem_fatura" % ultimo[0]["id"])
+    assert cliente.get("/api/contab/detalhe?empresa=Sopato&mes=2026-11").json()["estado"] == "em_falta"
+    cliente.post("/api/contab/movimento/%s/accao?accao=nao_precisa" % ultimo[0]["id"])
+
+    # 8. Entregar: as duas validadas passam a entregues e o mes fica fechado.
+    assert cliente.post("/api/contab/entregar?empresa=Sopato&mes=2026-11").json()["entregues"] == 2
+    assert cliente.get("/api/contab/detalhe?empresa=Sopato&mes=2026-11").json()["estado"] == "entregue"
+
+    # 9. As outras empresas nao foram tocadas.
+    outras = [e for e in cliente.get("/api/contab/painel?mes=2026-11").json()["empresas"] if e["empresa"] != "Sopato"]
+    assert {e["estado"] for e in outras} == {"sem_dados"}
+
+
+def _jpeg():
+    from PIL import Image
+    b = io.BytesIO()
+    Image.new("RGB", (300, 400), "white").save(b, format="JPEG")
+    return b.getvalue()
+
+
+@precisa_bd
+def test_fatura_com_dados_em_falta_fica_por_confirmar(cliente):
+    cliente.meta = {"supplier": "Papelaria Central", "date": None, "amount": None}
+    f = cliente.post("/api/contab/fatura?empresa=JMSoares&nome=p.pdf&mes=2026-11", content=_pdf(FATURA_TXT + ["x"])).json()
+    fat = f["fatura"]
+    assert fat["estado"] == "por_validar" and "confirma" in fat["aviso"] and fat["mes"] == "2026-11"
+    j = next(e for e in cliente.get("/api/contab/painel?mes=2026-11").json()["empresas"] if e["empresa"] == "JMSoares")
+    assert [x["tipo"] for x in j["faltas"]][:1] == ["aviso"] and j["faturas"]["por_validar"] == 0
+    r = cliente.post("/api/contab/fatura/%s/dados" % fat["id"],
+                     json={"fornecedor": "Papelaria Central Lda", "data": "2026-11-14", "valor": "23,50", "validar": True}).json()
+    assert r["fatura"]["estado"] == "validada" and r["fatura"]["valor"] == 23.5 and r["fatura"]["aviso"] is None
+    assert cliente.post("/api/contab/fatura/%s/dados" % fat["id"], json={"valor": "abc"}).status_code == 400
+
+
+@precisa_bd
+def test_recibo_nao_entra_e_formato_errado_e_recusado(cliente):
+    cliente.meta = {"supplier": "Anthropic", "date": "2026-11-02", "amount": 18.0, "currency": "EUR"}
+    r = cliente.post("/api/contab/fatura?empresa=OMNAI&nome=r.pdf", content=_pdf(
+        ["Receipt", "Receipt number 2291-1123", "Date paid November 2, 2026", "Amount paid 18.00", "Payment method Visa"])).json()
+    if r["recibo"]:   # a regra de recibo e do doc_fiscal existente; so se confirma a consequencia
+        assert r["fatura"]["estado"] == "ignorada"
+    assert cliente.post("/api/contab/fatura?empresa=OMNAI&nome=x.docx", content=b"PK\x03\x04isto nao e pdf").status_code == 415
+    assert cliente.post("/api/contab/fatura?empresa=Marte&nome=x.pdf", content=b"%PDF").status_code == 400
+    assert cliente.post("/api/contab/extrato?empresa=OMNAI&banco=BCP&mes=2026-13", content=b"x").status_code == 400
+    assert cliente.post("/api/contab/fatura?empresa=OMNAI", content=b"").status_code == 413
+
+
+@precisa_bd
+def test_extrato_de_uma_empresa_nao_casa_com_fatura_de_outra(cliente):
+    from services import movimentos_db
+    _sql("""INSERT INTO faturas (empresa, mes, fornecedor, data_fatura, valor, moeda, ficheiro, estado)
+            VALUES ('OMNAI', '2026-11-01', 'Hostinger International', '2026-11-05', 120, 'EUR', 'OMNAI/x.pdf', 'validada')""")
+    cliente.post("/api/contab/extrato?empresa=Sopato&banco=Millennium%20BCP&mes=2026-11&nome=nov.csv", content=CSV_DEB_CRED)
+    assert _sql("SELECT count(*) FROM movimentos_bancarios WHERE match_estado='casado'")[0][0] == 0
+    # ... mas um movimento Revolut (regra antiga) continua a poder casar com ela
+    _sql("""INSERT INTO movimentos_bancarios (fonte, ext_id, tx_id, empresa, data, valor, moeda, descricao, contraparte,
+                                             categoria, tipo) VALUES
+            ('revolut','r1','r1','OMNAI','2026-11-06',-120,'EUR','Hostinger','Hostinger International','despesa','card_payment')""")
+    asyncio.run(_reconciliar(movimentos_db))
+    assert _sql("SELECT match_estado FROM movimentos_bancarios WHERE ext_id='r1'")[0][0] == "casado"
+    # e quem ja chamava listar() sem empresa continua a ver so a OMNAI
+    linhas = asyncio.run(_listar(movimentos_db))
+    assert {l["empresa"] for l in linhas} == {"OMNAI"}
+
+
+async def _reconciliar(m):
+    m._pool = None
+    return await m.reconciliar(desde=date(2026, 10, 1))
+
+
+async def _listar(m):
+    m._pool = None
+    return await m.listar(mes="2026-11")
+
+
+@precisa_bd
+def test_revolut_pdf_guarda_sem_duplicar_movimentos(cliente):
+    _sql("""INSERT INTO movimentos_bancarios (fonte, ext_id, tx_id, empresa, data, valor, moeda, descricao, categoria,
+                                             match_estado) VALUES
+            ('revolut','a','a','OMNAI','2026-11-06',-18,'EUR','Claude','despesa','sem_fatura'),
+            ('revolut','b','b','OMNAI','2026-11-07',500,'EUR','Cliente','receita','nao_precisa')""")
+    o = next(e for e in cliente.get("/api/contab/painel?mes=2026-11").json()["empresas"] if e["empresa"] == "OMNAI")
+    assert [f["texto"] for f in o["faltas"]] == ["1 despesa sem fatura", "extrato Millennium BCP",
+                                                 "PDF do extrato Revolut Business"]
+    r = cliente.post("/api/contab/extrato?empresa=OMNAI&banco=Revolut%20Business&mes=2026-11&nome=rev.pdf",
+                     content=_pdf(["Revolut statement"])).json()
+    assert r["lido_por"] == "api" and r["linhas"] == 0
+    assert _sql("SELECT count(*) FROM movimentos_bancarios")[0][0] == 2
+    o = next(e for e in cliente.get("/api/contab/painel?mes=2026-11").json()["empresas"] if e["empresa"] == "OMNAI")
+    assert [f["texto"] for f in o["faltas"]] == ["1 despesa sem fatura", "extrato Millennium BCP"]

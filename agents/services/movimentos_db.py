@@ -248,12 +248,13 @@ async def reconciliar(desde: date | None = None) -> dict:
     desde = desde or (date.today() - timedelta(days=120))
     async with pool.acquire() as conn:
         movs = await conn.fetch(
-            """SELECT id, data, tipo, valor, moeda, valor_orig, moeda_orig, descricao, contraparte
+            """SELECT id, empresa, fonte, data, tipo, valor, moeda, valor_orig, moeda_orig,
+                      descricao, contraparte
                  FROM movimentos_bancarios
                 WHERE categoria = 'despesa' AND match_estado IN ('por_casar','sem_fatura')
                   AND data >= $1""", desde)
         fats = await conn.fetch(
-            """SELECT f.id, f.fornecedor, f.data_fatura, f.valor, f.moeda
+            """SELECT f.id, f.empresa, f.fornecedor, f.data_fatura, f.valor, f.moeda
                  FROM faturas f
                 WHERE f.estado <> 'ignorada' AND f.valor IS NOT NULL
                   AND f.data_fatura >= $1
@@ -266,7 +267,17 @@ async def reconciliar(desde: date | None = None) -> dict:
             m = dict(m)
             melhor, melhor_s = None, 0.0
             for f in fats:
+                # 09-12-2026: um movimento de extrato carregado a mao so casa com
+                # faturas da mesma empresa (duas empresas pagam o mesmo valor ao
+                # mesmo fornecedor com facilidade). O Revolut mantem a regra antiga,
+                # com preferencia pela mesma empresa, para nao desfazer casamentos
+                # de faturas arquivadas na empresa errada.
+                mesma = f.get("empresa") == m.get("empresa")
+                if m.get("fonte") == "extrato" and not mesma:
+                    continue
                 s = pontuar(m, f)
+                if s > 0 and mesma:
+                    s += 0.25
                 if s > melhor_s:
                     melhor, melhor_s = f, s
             if melhor and melhor_s >= 1.0:
@@ -286,10 +297,16 @@ async def reconciliar(desde: date | None = None) -> dict:
 
 async def listar(mes: str | None = None, desde: date | None = None, ate: date | None = None,
                  categoria: str | None = None, match_estado: str | None = None,
-                 limit: int = 500) -> list[dict]:
+                 limit: int = 500, empresa: str | None = "OMNAI") -> list[dict]:
+    # 09-12-2026: a tabela passou a ter movimentos de outras empresas (extratos
+    # carregados a mao). Quem ja chamava isto contava so com a OMNAI; o valor por
+    # omissao mantem esse comportamento. empresa=None devolve todas.
     await garantir_tabela()
     pool = await _get_pool()
     cond, args = [], []
+    if empresa:
+        args.append(empresa)
+        cond.append(f"m.empresa = ${len(args)}")
     if mes:
         args.append(mes)
         cond.append(f"to_char(m.data,'YYYY-MM') = ${len(args)}")
@@ -309,7 +326,7 @@ async def listar(mes: str | None = None, desde: date | None = None, ate: date | 
     onde = ("WHERE " + " AND ".join(cond)) if cond else ""
     async with pool.acquire() as conn:
         rows = await conn.fetch(
-            f"""SELECT m.id, m.data, m.conta_nome, m.tipo, m.estado_tx, m.valor, m.moeda,
+            f"""SELECT m.id, m.empresa, m.fonte, m.data, m.conta_nome, m.tipo, m.estado_tx, m.valor, m.moeda,
                        m.valor_orig, m.moeda_orig, m.descricao, m.contraparte, m.referencia,
                        m.categoria, m.match_estado, m.nota, m.fatura_id,
                        f.fornecedor AS fatura_fornecedor, f.referencia AS fatura_ref,
@@ -336,13 +353,13 @@ async def marcar(mov_id: str, match_estado: str, fatura_id: str | None = None,
         return r.endswith(" 1")
 
 
-async def resumo_mes(mes: str) -> dict:
+async def resumo_mes(mes: str, empresa: str = "OMNAI") -> dict:
     await garantir_tabela()
     pool = await _get_pool()
     async with pool.acquire() as conn:
         rows = await conn.fetch(
             """SELECT categoria, match_estado, moeda, count(*) AS n, sum(valor) AS total
                  FROM movimentos_bancarios
-                WHERE to_char(data,'YYYY-MM') = $1
-                GROUP BY 1,2,3 ORDER BY 1,2,3""", mes)
+                WHERE to_char(data,'YYYY-MM') = $1 AND empresa = $2
+                GROUP BY 1,2,3 ORDER BY 1,2,3""", mes, empresa)
         return {"mes": mes, "linhas": [dict(r) for r in rows]}

@@ -1491,3 +1491,7 @@ WORKERS["resposta-contabilidade"] = _resposta_contabilidade.run
 # 11-09-2026: o Drive deixa de ser um sitio onde as facturas se perdem.
 from workers import drive_sync as _drive_sync  # noqa: E402
 WORKERS["drive-sync"] = _drive_sync.run
+
+# 09-12-2026: pacotes contabilisticos por empresa, envio de fatura e de extrato pela app.
+from contabilidade_api import router as _contab_router  # noqa: E402
+app.include_router(_contab_router)

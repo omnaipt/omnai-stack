@@ -1,0 +1,384 @@
+<link rel="stylesheet" href="/static/omnai.css">
+</head>
+<body>
+<header>
+  <h1 style="padding-right:44px">Pacotes</h1>
+  <div class="sub" id="sub">a carregar...</div>
+  <div class="filtros" id="filtros"></div>
+</header>
+<main>
+  <div id="erro"></div>
+  <div id="prazo"></div>
+  <div id="lista"></div>
+</main>
+<div id="msgs"></div>
+<div id="fundo"><div class="folha" id="folha"></div></div>
+<input type="file" id="fFatura" accept="application/pdf,image/*,.heic,.heif" multiple hidden>
+<input type="file" id="fExtrato" accept=".csv,.txt,.xlsx,.xls,.pdf,text/csv,application/pdf" hidden>
+<nav>
+  <a href="/home"><b>·</b>Home</a>
+  <a href="/hoje"><b id="nHoje">·</b>Hoje</a>
+  <a href="/fazer"><b id="nFaz">·</b>Fazer</a>
+  <a href="/faturas" class="on"><b id="nFat">·</b>Faturas</a>
+  <a href="/empresas"><b>·</b>Empresas</a>
+  <a href="/apps"><b>·</b>Apps</a>
+</nav>
+<script>
+const esc = s => (s==null?"":String(s)).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const MESES = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
+const ABREV = ["Jan","Fev","Mar","Abr","Mai","Jun","Jul","Ago","Set","Out","Nov","Dez"];
+const SELO = {em_falta:"Em falta", pronto:"Pronto", entregue:"Entregue", sem_dados:"Sem dados"};
+let painel = null, mes = new URLSearchParams(location.search).get("mes"), aberta = null;
+let alvo = null;   // para onde vai o proximo ficheiro escolhido
+
+const dinheiro = (v,m) => v==null ? "" :
+  new Intl.NumberFormat("pt-PT",{style:"currency",currency:m||"EUR"}).format(v);
+const mesCurto = s => ABREV[+s.slice(5)-1] + " " + s.slice(0,4);
+const mesNome = s => MESES[+s.slice(5)-1];
+const dia = s => s ? s.slice(8,10) + "/" + s.slice(5,7) : "";
+const plural = (n, um, varios) => n + " " + (n === 1 ? um : varios);
+
+function msg(titulo, texto, tipo, ms){
+  const el = document.createElement("div");
+  el.className = "msg " + (tipo || "");
+  el.innerHTML = "<b>" + esc(titulo) + "</b>" + esc(texto || "");
+  document.getElementById("msgs").appendChild(el);
+  setTimeout(() => el.remove(), ms || 6500);
+  return el;
+}
+
+async function pedir(url, opcoes){
+  const r = await fetch(url, opcoes);
+  let j = null;
+  try{ j = await r.json(); }catch(e){}
+  if(!r.ok || (j && j.ok === false)) throw new Error((j && j.erro) || ("HTTP " + r.status));
+  return j;
+}
+
+/* ------------------------------------------------------------ desenho */
+
+function desenharFiltros(){
+  const el = document.getElementById("filtros");
+  el.innerHTML = "";
+  const add = (txt, on, fn) => {
+    const b = document.createElement("button");
+    b.className = "f" + (on ? " on" : ""); b.textContent = txt; b.onclick = fn; el.appendChild(b);
+  };
+  add("Validar", false, () => location.href = "/faturas");
+  add("Pacotes", true, () => {});
+  painel.meses.forEach(m => add(mesCurto(m), m === painel.mes, () => { mes = m; aberta = null; carregar(); }));
+}
+
+function desenharPrazo(){
+  const el = document.getElementById("prazo");
+  const d = painel.dias_para_prazo, p = painel.prazo;
+  const porFechar = painel.empresas.filter(e => e.estado === "em_falta" || e.estado === "sem_dados").length;
+  const quando = +p.slice(8,10) + " de " + MESES[+p.slice(5,7)-1];
+  let txt, cls = "";
+  if(!porFechar){ txt = "Fecho de " + mesNome(painel.mes) + ": tudo pronto ou entregue."; }
+  else if(d < 0){ txt = "Fecho de " + mesNome(painel.mes) + ": o prazo (" + quando + ") passou há " + plural(-d,"dia","dias") + "."; cls = "passou"; }
+  else if(d === 0){ txt = "Fecho de " + mesNome(painel.mes) + ": o prazo é hoje."; cls = "passou"; }
+  else { txt = "Fecho de " + mesNome(painel.mes) + ": " + (d === 1 ? "falta 1 dia" : "faltam " + d + " dias") + " (até " + quando + ")."; cls = d <= 3 ? "perto" : ""; }
+  el.className = "prazo " + cls; el.textContent = txt;
+}
+
+function cartao(e){
+  const el = document.createElement("div");
+  el.className = "e " + e.estado + (aberta === e.empresa ? " aberta" : "");
+  const f = e.faturas, mv = e.movimentos, noPacote = f.validadas + f.entregues;
+  let resumo = noPacote ? plural(noPacote, "fatura", "faturas") + " no pacote" : "nenhuma fatura no pacote";
+  if(f.eur) resumo += " · " + dinheiro(f.eur, "EUR");
+  if(f.usd) resumo += " · " + dinheiro(f.usd, "USD");
+  let linhas = e.faltas.map(x =>
+    "<li>" + esc(x.texto) + (x.eur ? " <small>(" + esc(dinheiro(x.eur)) + ")</small>" : "") + "</li>").join("");
+  if(mv.despesas && !mv.sem_fatura)
+    linhas += '<li class="ok">' + plural(mv.despesas, "despesa", "despesas") + " do banco, todas tratadas</li>";
+  if(e.cego && e.estado !== "sem_dados")
+    linhas += '<li class="neutro">sem movimentos do banco <small>não sei que despesas faltam documentar</small></li>';
+  if(e.estado === "sem_dados")
+    linhas = '<li class="neutro">nada carregado em ' + mesNome(e.mes) + " <small>nem faturas nem extratos</small></li>" + linhas;
+  el.innerHTML =
+    '<div class="et"><h2>' + esc(e.empresa) + '</h2><span class="selo ' + e.estado + '">' + SELO[e.estado] + '</span></div>' +
+    '<div class="en">' + esc(resumo) + '</div>' +
+    '<ul class="fl">' + linhas + '</ul>' +
+    '<div class="eb">' +
+      '<button class="pri" data-a="fatura">+ Fatura</button>' +
+      '<button class="pri" data-a="extrato">+ Extrato</button>' +
+      '<button data-a="abrir">' + (aberta === e.empresa ? "Fechar" : "Ver tudo") + '</button>' +
+    '</div><div class="det"></div>';
+  el.querySelector(".et").onclick = () => abrir(e.empresa);
+  el.querySelectorAll(".eb button").forEach(b => b.onclick = () => {
+    if(b.dataset.a === "abrir") abrir(e.empresa);
+    if(b.dataset.a === "fatura") escolherFatura(e.empresa, null);
+    if(b.dataset.a === "extrato") folhaExtrato(e);
+  });
+  if(aberta === e.empresa) desenharDetalhe(el.querySelector(".det"), e.empresa);
+  return el;
+}
+
+function linhaMovimento(m, empresa){
+  const quem = m.contraparte || m.descricao || "(sem descrição)";
+  const orig = m.valor_orig ? " · " + dinheiro(Math.abs(m.valor_orig), m.moeda_orig) : "";
+  const el = document.createElement("div");
+  el.className = "l";
+  el.innerHTML =
+    '<span class="d">' + dia(m.data) + '</span>' +
+    '<span class="q">' + esc(quem) + '<small>' + esc((m.conta_nome || "") + orig +
+        (m.descricao && m.descricao !== quem ? " · " + m.descricao : "")) + '</small></span>' +
+    '<span class="v">' + esc(dinheiro(Math.abs(m.valor), m.moeda)) + '</span>' +
+    '<div class="a"><button class="pri" data-a="juntar">Juntar fatura</button>' +
+      '<button data-a="np">Não precisa</button></div>';
+  el.querySelector('[data-a="juntar"]').onclick = () => escolherFatura(empresa, m.id);
+  el.querySelector('[data-a="np"]').onclick = () => folhaNaoPrecisa(m, empresa);
+  return el;
+}
+
+function linhaFatura(f, empresa){
+  const el = document.createElement("div");
+  el.className = "l";
+  const tags =
+    (f.estado === "entregue" ? '<span class="tag ok">entregue</span>' : "") +
+    (f.estado === "por_validar" ? '<span class="tag av">por validar</span>' : "") +
+    (f.paga ? '<span class="tag n">paga no banco</span>' : "");
+  el.innerHTML =
+    '<span class="d">' + dia(f.data_fatura) + '</span>' +
+    '<span class="q">' + esc(f.fornecedor || "(sem fornecedor)") +
+      '<small>' + (f.aviso ? esc(f.aviso) : esc(f.referencia || "")) + '</small></span>' +
+    '<span class="v">' + esc(f.valor == null ? "?" : dinheiro(f.valor, f.moeda)) + '</span>' +
+    '<div class="a">' + tags +
+      '<a class="pdf" href="/api/faturas/' + esc(f.id) + '/ficheiro" target="_blank" rel="noopener">Ver PDF</a>' +
+      (f.estado !== "entregue" ? '<button data-a="corrigir">' + (/NIF|nome pessoal/i.test(f.aviso || "") ? "Aceitar assim" : f.aviso || f.estado === "por_validar" ? "Confirmar dados" : "Corrigir") + '</button>' : "") +
+    '</div>';
+  const b = el.querySelector('[data-a="corrigir"]');
+  if(b) b.onclick = () => formCorrigir(el, f, empresa);
+  return el;
+}
+
+function formCorrigir(el, f, empresa){
+  if(el.querySelector(".form")){ el.querySelector(".form").remove(); return; }
+  const fm = document.createElement("div");
+  fm.className = "form";
+  fm.innerHTML =
+    '<input class="larga" name="fornecedor" placeholder="Fornecedor" value="' + esc(f.fornecedor || "") + '">' +
+    '<input name="data" type="date" value="' + esc(f.data_fatura || "") + '">' +
+    '<input name="valor" inputmode="decimal" placeholder="Valor" value="' + (f.valor == null ? "" : String(f.valor).replace(".", ",")) + '">' +
+    '<button class="ok larga">Está certo, entra no pacote</button>';
+  el.appendChild(fm);
+  fm.querySelector("button").onclick = async () => {
+    const d = {validar: true};
+    fm.querySelectorAll("input").forEach(i => d[i.name] = i.value.trim());
+    try{
+      await pedir("/api/contab/fatura/" + f.id + "/dados",
+        {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(d)});
+      msg("Fatura confirmada", (d.fornecedor || "") + " entra no pacote.", "ok");
+      recarregar(empresa);
+    }catch(e){ msg("Não gravei", e.message, "al"); }
+  };
+}
+
+async function desenharDetalhe(el, empresa){
+  el.innerHTML = '<div class="nada">a carregar...</div>';
+  let d;
+  try{ d = await pedir("/api/contab/detalhe?empresa=" + encodeURIComponent(empresa) + "&mes=" + painel.mes); }
+  catch(e){ el.innerHTML = '<div class="nada">Não consegui carregar: ' + esc(e.message) + '</div>'; return; }
+  el.innerHTML = "";
+  const titulo = t => { const h = document.createElement("h3"); h.textContent = t; el.appendChild(h); };
+  const nada = t => { const n = document.createElement("div"); n.className = "nada"; n.textContent = t; el.appendChild(n); };
+
+  titulo("Despesas sem fatura (" + d.sem_fatura.length + ")");
+  if(d.sem_fatura.length) d.sem_fatura.forEach(m => el.appendChild(linhaMovimento(m, empresa)));
+  else nada(d.movimentos.total ? "Todas as despesas do banco têm fatura ou foram dispensadas."
+                               : "Sem movimentos do banco neste mês. Carrega o extrato para saber o que falta.");
+
+  titulo("Faturas no pacote (" + d.lista_faturas.length + ")");
+  if(d.lista_faturas.length) d.lista_faturas.forEach(f => el.appendChild(linhaFatura(f, empresa)));
+  else nada("Nenhuma fatura de " + mesNome(painel.mes) + " nesta empresa.");
+
+  titulo("Bancos");
+  if(!d.bancos.length) nada("Nenhum banco configurado para esta empresa.");
+  d.bancos.forEach(b => {
+    const l = document.createElement("div");
+    l.className = "l";
+    let estado;
+    if(b.por_api) estado = plural(b.movimentos, "movimento", "movimentos") + " pela ligação ao banco" +
+                           (b.ficheiro ? "; PDF carregado" : "; falta o PDF oficial");
+    else if(!b.ficheiro) estado = "extrato por carregar";
+    else {
+      const x = b.extratos[b.extratos.length - 1];
+      estado = x.n_linhas ? plural(b.movimentos, "movimento", "movimentos") + " neste mês" +
+                 (x.lido_por === "ia" ? ", lidos por IA" : "") +
+                 (x.saldos_batem === true ? ", saldos conferem" : x.saldos_batem === false ? ", SALDOS NÃO CONFEREM" : "")
+               : "ficheiro guardado, movimentos não lidos" + (x.nota ? " (" + x.nota + ")" : "");
+    }
+    l.innerHTML = '<span class="q">' + esc(b.banco) + '<small>' + esc(estado) + '</small></span>' +
+      '<span class="tag ' + (b.ficheiro ? "ok" : "av") + '">' + (b.ficheiro ? "ok" : "falta") + '</span>';
+    el.appendChild(l);
+  });
+
+  if(d.dispensadas.length){
+    titulo("Dispensadas de fatura (" + d.dispensadas.length + ")");
+    d.dispensadas.forEach(m => {
+      const l = document.createElement("div"); l.className = "l";
+      l.innerHTML = '<span class="d">' + dia(m.data) + '</span><span class="q">' + esc(m.contraparte || m.descricao || "") +
+        '<small>' + esc(m.nota || "") + '</small></span><span class="v">' + esc(dinheiro(Math.abs(m.valor), m.moeda)) + '</span>' +
+        '<div class="a"><button>Afinal precisa</button></div>';
+      l.querySelector("button").onclick = async () => {
+        try{ await pedir("/api/contab/movimento/" + m.id + "/accao?accao=sem_fatura", {method:"POST"}); recarregar(empresa); }
+        catch(e){ msg("Não gravei", e.message, "al"); }
+      };
+      el.appendChild(l);
+    });
+  }
+
+  if(d.faturas.validadas){
+    const cx = document.createElement("div"); cx.className = "eb"; cx.style.padding = "16px 0 0";
+    cx.innerHTML = '<button data-p="1">Já enviei à contabilidade</button>';
+    const b = cx.querySelector("button");
+    b.onclick = async () => {
+      if(b.dataset.p === "1"){ b.dataset.p = "2"; b.className = "ok";
+        b.textContent = "Confirmar: marcar " + plural(d.faturas.validadas, "fatura", "faturas") + " como entregues"; return; }
+      try{
+        const r = await pedir("/api/contab/entregar?empresa=" + encodeURIComponent(empresa) + "&mes=" + painel.mes, {method:"POST"});
+        msg("Pacote entregue", plural(r.entregues, "fatura marcada", "faturas marcadas") + " como entregues.", "ok");
+        recarregar(empresa);
+      }catch(e){ msg("Não gravei", e.message, "al"); }
+    };
+    el.appendChild(cx);
+  }
+}
+
+function desenhar(){
+  desenharFiltros(); desenharPrazo();
+  const lista = document.getElementById("lista");
+  lista.innerHTML = "";
+  painel.empresas.forEach(e => lista.appendChild(cartao(e)));
+  const emFalta = painel.empresas.filter(e => e.estado === "em_falta" || e.estado === "sem_dados").length;
+  document.getElementById("sub").textContent = "Pacote de " + mesNome(painel.mes) + " " + painel.mes.slice(0,4) +
+    " · " + (emFalta ? plural(emFalta, "empresa por fechar", "empresas por fechar") : "tudo fechado");
+}
+
+function abrir(empresa){ aberta = (aberta === empresa ? null : empresa); desenhar(); }
+
+async function carregar(){
+  try{
+    painel = await pedir("/api/contab/painel" + (mes ? "?mes=" + mes : ""));
+    mes = painel.mes;
+    desenhar();
+  }catch(e){
+    document.getElementById("sub").textContent = "sem ligação ao servidor";
+    const er = document.getElementById("erro"); er.textContent = "Não consegui carregar: " + e.message; er.style.display = "block";
+  }
+}
+const recarregar = empresa => { if(empresa) aberta = empresa; return carregar(); };
+
+/* ------------------------------------------------------------ folhas */
+
+function folha(html){
+  document.getElementById("folha").innerHTML = html;
+  document.getElementById("fundo").classList.add("on");
+  return document.getElementById("folha");
+}
+const fecharFolha = () => document.getElementById("fundo").classList.remove("on");
+document.getElementById("fundo").onclick = ev => { if(ev.target.id === "fundo") fecharFolha(); };
+
+function folhaNaoPrecisa(m, empresa){
+  const f = folha('<h2>Não precisa de fatura</h2><p>' + esc(m.contraparte || m.descricao || "") + " · " +
+    esc(dinheiro(Math.abs(m.valor), m.moeda)) + '</p><label>Porquê (fica registado para a contabilidade)</label>' +
+    '<input id="npNota" placeholder="ex.: transferência entre contas, salário, imposto">' +
+    '<div class="eb"><button class="ok" id="npOk">Dispensar</button><button id="npNao">Cancelar</button></div>');
+  f.querySelector("#npNao").onclick = fecharFolha;
+  f.querySelector("#npOk").onclick = async () => {
+    try{
+      await pedir("/api/contab/movimento/" + m.id + "/accao?accao=nao_precisa&nota=" +
+                  encodeURIComponent(f.querySelector("#npNota").value.trim()), {method:"POST"});
+      fecharFolha(); recarregar(empresa);
+    }catch(e){ msg("Não gravei", e.message, "al"); }
+  };
+}
+
+function folhaExtrato(e){
+  const conhecidos = (painel.bancos[e.empresa] || []);
+  const opcoes = conhecidos.map(b => "<option>" + esc(b) + "</option>").join("") + '<option value="">Outro banco...</option>';
+  const meses = painel.meses.map(m => '<option value="' + m + '"' + (m === painel.mes ? " selected" : "") + ">" + mesCurto(m) + "</option>").join("");
+  const f = folha('<h2>Extrato · ' + esc(e.empresa) + '</h2>' +
+    '<p>CSV e Excel (.xlsx) são lidos na hora. O PDF é lido por IA e conferido pelos saldos. O ficheiro original fica guardado para a contabilidade.</p>' +
+    '<label>Banco</label><select id="exBanco">' + opcoes + '</select>' +
+    '<input id="exOutro" placeholder="Nome do banco" style="display:none;margin-top:7px">' +
+    '<label>Mês do extrato</label><select id="exMes">' + meses + '</select>' +
+    '<div class="eb"><button class="ok" id="exOk">Escolher ficheiro</button><button id="exNao">Cancelar</button></div>');
+  const sel = f.querySelector("#exBanco"), outro = f.querySelector("#exOutro");
+  const acerta = () => outro.style.display = sel.value ? "none" : "block";
+  sel.onchange = acerta; acerta();
+  f.querySelector("#exNao").onclick = fecharFolha;
+  f.querySelector("#exOk").onclick = () => {
+    const banco = (sel.value || outro.value).trim();
+    if(!banco){ outro.focus(); return; }
+    alvo = {empresa: e.empresa, banco, mes: f.querySelector("#exMes").value};
+    document.getElementById("fExtrato").click();
+  };
+}
+
+/* ----------------------------------------------------------- envios */
+
+function escolherFatura(empresa, movimento){
+  alvo = {empresa, movimento};
+  document.getElementById("fFatura").click();
+}
+
+document.getElementById("fFatura").onchange = async ev => {
+  const ficheiros = [...ev.target.files]; ev.target.value = "";
+  if(!alvo || !ficheiros.length) return;
+  const {empresa, movimento} = alvo;
+  for(const fic of ficheiros){
+    const espera = msg("A ler " + fic.name, "pode demorar uns segundos...", "", 120000);
+    try{
+      const q = "/api/contab/fatura?empresa=" + encodeURIComponent(empresa) + "&nome=" + encodeURIComponent(fic.name) +
+                "&mes=" + painel.mes + (movimento && ficheiros.length === 1 ? "&movimento_id=" + movimento : "");
+      const r = await pedir(q, {method:"POST", headers:{"Content-Type": fic.type || "application/octet-stream"}, body: fic});
+      espera.remove();
+      const f = r.fatura || {};
+      const que = (f.fornecedor || "sem fornecedor") + " · " + (f.data_fatura ? dia(f.data_fatura) : "sem data") + " · " +
+                  (f.valor == null ? "sem valor" : dinheiro(f.valor, f.moeda));
+      if(r.repetida) msg("Já estava carregada", que + (f.mes ? " (pacote de " + mesCurto(f.mes) + ")" : ""), "av");
+      else if(r.recibo) msg("É um recibo, não a fatura", que + ". Ficou guardado mas não entra no pacote.", "av", 9000);
+      else if(f.estado === "por_validar") msg("Carregada, falta confirmar", que + ". " + (f.aviso || ""), "av", 10000);
+      else msg("Fatura no pacote" + (f.mes && f.mes !== painel.mes ? " de " + mesCurto(f.mes) : ""),
+               que + (f.paga ? " · casada com o pagamento no banco" : ""), "ok");
+    }catch(e){ espera.remove(); msg("Falhou: " + fic.name, e.message, "al", 10000); }
+  }
+  recarregar(empresa);
+};
+
+document.getElementById("fExtrato").onchange = async ev => {
+  const fic = ev.target.files[0]; ev.target.value = "";
+  if(!alvo || !fic) return;
+  const {empresa, banco, mes: m} = alvo;
+  fecharFolha();
+  const espera = msg("A ler o extrato", fic.name + " (um PDF pode demorar um minuto)", "", 240000);
+  try{
+    const q = "/api/contab/extrato?empresa=" + encodeURIComponent(empresa) + "&banco=" + encodeURIComponent(banco) +
+              "&mes=" + m + "&nome=" + encodeURIComponent(fic.name);
+    const r = await pedir(q, {method:"POST", headers:{"Content-Type": fic.type || "application/octet-stream"}, body: fic});
+    espera.remove();
+    if(r.repetido) msg("Este ficheiro já tinha sido carregado", "Nada mudou.", "av");
+    else if(r.lido_por === "api") msg("PDF do extrato guardado", banco + ": os movimentos já vêm pela ligação ao banco.", "ok");
+    else if(!r.linhas) msg("Ficheiro guardado, movimentos não lidos", r.aviso || "formato não reconhecido", "av", 12000);
+    else msg(plural(r.linhas, "movimento lido", "movimentos lidos") + " (" + r.novas + " novos)",
+             (r.casadas ? plural(r.casadas, "despesa casada", "despesas casadas") + " com fatura. " : "") +
+             (r.saldos_batem === true ? "Saldos conferem. " : r.saldos_batem === false ? "ATENÇÃO: os saldos não conferem, confirma o extrato. " : "") +
+             (r.fora_do_mes ? plural(r.fora_do_mes, "movimento é", "movimentos são") + " de outro mês. " : ""),
+             r.saldos_batem === false ? "av" : "ok", 12000);
+  }catch(e){ espera.remove(); msg("Não consegui carregar o extrato", e.message, "al", 12000); }
+  recarregar(empresa);
+};
+
+fetch("/api/fazer").then(r => r.json()).then(d => document.getElementById("nFaz").textContent = (d.itens || []).length).catch(() => {});
+fetch("/api/hoje?limit=100").then(r => r.json()).then(d => document.getElementById("nHoje").textContent = (d.items || []).length).catch(() => {});
+fetch("/api/faturas/resumo").then(r => r.json())
+  .then(d => document.getElementById("nFat").textContent = (d.linhas || []).reduce((s,x) => s + x.por_validar, 0)).catch(() => {});
+
+carregar();
+if("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(()=>{});
+</script>
+</body>
+</html>

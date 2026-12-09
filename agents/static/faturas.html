@@ -129,6 +129,7 @@ function desenharFiltros(){
   };
   add(vista === "validar" ? "Por validar" : "Resumo", true,
       () => { vista = vista === "validar" ? "resumo" : "validar"; carregar(); });
+  add("Pacotes", false, () => location.href = "/contabilidade");
   if(vista === "validar"){
     meses.forEach(m => {
       const pend = resumo.filter(r => r.mes === m).reduce((s,r) => s + r.por_validar, 0);
