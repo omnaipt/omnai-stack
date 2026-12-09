@@ -30,6 +30,7 @@ from typing import Any
 import structlog
 
 from services.llm import generate
+from services.llm import MODEL_RAPIDO  # 16-10-2026
 from services import learned_rules_db
 
 log = structlog.get_logger()
@@ -664,7 +665,7 @@ def heuristic_classify(
 
     # Regra 4.5 (v0.8.2 NOVO): regras aprendidas com Lixo.
     # So actua se nao houver invoice keyword (faturas nunca apagadas).
-    if learned and not invoice_kw:
+    if False and learned and not invoice_kw:  # 16-10-2026 desligada: ciclo de auto-reforco com o Lixo
         return {
             "classification": "delete",
             "reason": "heuristic.learned_from_trash",
@@ -718,7 +719,12 @@ async def classify(
             pass
         log.info("classify.learned", cls=cls, rule_id=rule_id, from_=from_addr[:40])
         return {"classification": cls, "reason": f"learned_rule:{rule_id[:8]}", "confidence": 0.99}
-    forced = _force_class_from_rules(subject, from_addr)
+    # 16-10-2026: lista de confianca. Quem ja recebeu email do David nunca e
+    # arquivado nem apagado; as heuristicas so podem dizer fatura, manter ou accao.
+    from services import confianca as _conf
+    protegido = _conf.e_confianca(from_addr)
+
+    forced = None if protegido else _force_class_from_rules(subject, from_addr)
     if forced is not None:
         log.info(
             "classify.forced",
@@ -728,12 +734,13 @@ async def classify(
         )
         return forced
     heur = heuristic_classify(from_addr, subject, body, headers, to_addr)
-    if heur is not None:
+    if heur is not None and (not protegido or heur["classification"] in ("invoice", "keep", "actionable")):
         log.info(
             "classify.heuristic",
             cls=heur["classification"],
             reason=heur.get("reason"),
             from_=from_addr[:40],
+            protegido=protegido,
         )
         return heur
 
@@ -746,27 +753,43 @@ async def classify(
         "quando é CLARAMENTE newsletter, rede social ou notificacao automatica sem acção."
     )
 
-    try:
-        resp = await generate(system=SYSTEM_PROMPT, prompt=prompt, max_tokens=300)
-    except Exception as exc:
-        log.warning("classify.llm_failed", err=str(exc))
+    # 16-10-2026: o modelo rapido decide; o Sonnet confirma antes de tirar algo da caixa.
+    data = await _llm_classificar(prompt, MODEL_RAPIDO)
+    if data is None:
         return {"classification": "keep", "reason": "erro LLM", "confidence": 0.0}
+    if data["classification"] in ("archive", "delete"):
+        if protegido:
+            log.info("classify.confianca_protegeu", de=from_addr[:60], cls=data["classification"])
+            return {"classification": "keep",
+                    "reason": "confianca:" + str(data.get("reason", ""))[:80],
+                    "confidence": data.get("confidence", 0.5)}
+        segunda = await _llm_classificar(prompt, None)
+        if segunda is None or segunda["classification"] not in ("archive", "delete"):
+            log.info("classify.segunda_opiniao_discorda", rapido=data["classification"],
+                     sonnet=(segunda or {}).get("classification"), de=from_addr[:60])
+            return segunda or {"classification": "keep", "reason": "segunda opiniao falhou",
+                               "confidence": 0.0}
+    return data
 
+
+async def _llm_classificar(prompt: str, modelo: str | None) -> dict[str, Any] | None:
+    """16-10-2026. modelo=None usa o modelo por defeito (Sonnet)."""
+    rapido = modelo is not None
+    try:
+        resp = await generate(system=SYSTEM_PROMPT, prompt=prompt,
+                              max_tokens=1500 if rapido else 600, model=modelo,
+                              effort="low" if rapido else None)
+    except Exception as exc:
+        log.warning("classify.llm_failed", err=str(exc)[:300], modelo=modelo or "default")
+        return None
     try:
         data = json.loads(_strip_json(resp))
-        cls = data.get("classification", "keep")
-        if cls not in VALID_CLASSES:
-            cls = "keep"
-        data["classification"] = cls
-        return data
     except Exception as exc:
-        log.warning("classify.parse_failed", err=str(exc), raw=resp[:200])
-        return {
-            "classification": "keep",
-            "reason": f"parse fail: {resp[:80]}",
-            "confidence": 0.0,
-        }
-
+        log.warning("classify.parse_failed", err=str(exc), raw=resp[:200], modelo=modelo or "default")
+        return None
+    cls = data.get("classification", "keep")
+    data["classification"] = cls if cls in VALID_CLASSES else "keep"
+    return data
 
 def extract_email(from_addr: str) -> str:
     m = re.search(r"<([^>]+)>", from_addr)

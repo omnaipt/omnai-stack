@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Faturas</title>
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/static/favicon-16.png">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<meta name="theme-color" content="#0d1112" media="(prefers-color-scheme:dark)">
+<meta name="theme-color" content="#f4f6f6" media="(prefers-color-scheme:light)">
+<style>
+:root{ --bg:#f6f7f9; --card:#fff; --tx:#12151a; --tx2:#5b6472; --li:#e4e7ec;
+  --al:#dc2626; --ok:#059669; --ac:#2563eb; --av:#d97706; }
+@media (prefers-color-scheme:dark){
+  :root{ --bg:#0b0d10; --card:#161a20; --tx:#e8ecf1; --tx2:#93a0b0; --li:#242a33; } }
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--tx);
+  font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  padding:env(safe-area-inset-top) 0 calc(env(safe-area-inset-bottom) + 78px)}
+header{position:sticky;top:0;z-index:10;background:var(--bg);
+  padding:16px 16px 8px;border-bottom:1px solid var(--li)}
+h1{margin:0;font-size:25px;letter-spacing:-.4px}
+.sub{color:var(--tx2);font-size:13px;margin-top:2px}
+main{padding:12px 16px;max-width:760px;margin:0 auto}
+.filtros{display:flex;gap:7px;overflow-x:auto;padding:9px 0 3px;scrollbar-width:none}
+.filtros::-webkit-scrollbar{display:none}
+.f{white-space:nowrap;font-size:13px;font-weight:600;padding:6px 12px;border-radius:99px;
+  border:1px solid var(--li);background:transparent;color:var(--tx2);cursor:pointer}
+.f.on{background:var(--ac);border-color:var(--ac);color:#fff}
+.c{background:var(--card);border:1px solid var(--li);border-radius:13px;
+  padding:12px 13px;margin-bottom:9px;position:relative}
+.c.aviso{border-color:var(--av)}
+.c.sai{opacity:0;transform:translateX(26px);transition:.2s}
+.lin{display:flex;gap:9px;align-items:baseline}
+.forn{font-weight:600;font-size:15px;flex:1;word-break:break-word}
+.val{font-weight:700;font-size:15px;white-space:nowrap}
+.meta{color:var(--tx2);font-size:12px;margin-top:3px}
+.bandeira{display:inline-block;font-size:11px;font-weight:700;color:var(--av);
+  border:1px solid var(--av);border-radius:5px;padding:1px 6px;margin-top:6px}
+.acts{display:flex;gap:7px;margin-top:10px;flex-wrap:wrap;align-items:center}
+button{font:inherit;font-size:13px;font-weight:600;padding:7px 12px;border-radius:9px;
+  border:1px solid var(--li);background:transparent;color:var(--tx2);cursor:pointer}
+button.ok{border-color:var(--ok);color:var(--ok)}
+button.no{border-color:var(--al);color:var(--al)}
+a.pdf{font-size:13px;font-weight:600;color:var(--ac);text-decoration:none;
+  padding:7px 10px;border:1px solid var(--li);border-radius:9px}
+select{font:inherit;font-size:12px;padding:6px 8px;border-radius:8px;
+  border:1px solid var(--li);background:var(--card);color:var(--tx2);margin-left:auto}
+.resumo{width:100%;border-collapse:collapse;font-size:13px;margin-top:6px}
+.resumo th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.6px;
+  color:var(--tx2);padding:6px 8px;border-bottom:1px solid var(--li)}
+.resumo td{padding:8px;border-bottom:1px solid var(--li)}
+.resumo td.n{text-align:right;font-variant-numeric:tabular-nums}
+.pend{color:var(--av);font-weight:700}
+.vazio{text-align:center;padding:52px 20px;color:var(--tx2)}
+.vazio b{display:block;font-size:18px;color:var(--tx);margin-bottom:5px}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--card);
+  border-top:1px solid var(--li);padding-bottom:env(safe-area-inset-bottom)}
+nav a{flex:1;text-align:center;padding:11px 4px;font-size:12px;font-weight:600;
+  color:var(--tx2);text-decoration:none}
+nav a.on{color:var(--ac)}
+nav b{display:block;font-size:17px;line-height:1.2}
+#erro{display:none;background:var(--al);color:#fff;padding:9px 13px;border-radius:9px;
+  font-size:13px;margin-bottom:9px}
+
+/* Ecrã largo: a barra sobe para cima e o conteúdo respira.
+   Em telemóvel fica tudo como estava, barra em baixo ao alcance do polegar. */
+@media (min-width:900px){
+  body{display:flex;flex-direction:column;min-height:100vh;
+       padding:0 0 28px}
+  nav{order:-1;position:sticky;top:0;bottom:auto;
+      border-top:none;border-bottom:1px solid var(--li);
+      justify-content:center;gap:6px;padding:0}
+  nav a{flex:none;padding:13px 22px;display:flex;align-items:baseline;gap:8px;
+        font-size:14px;border-bottom:2px solid transparent}
+  nav a.on{border-bottom-color:var(--ac)}
+  nav b{display:inline;font-size:15px;line-height:1}
+  header{position:static;padding:22px 24px 12px;width:100%;
+         max-width:900px;margin:0 auto;border-bottom:none}
+  h1{font-size:30px}
+  main{width:100%;max-width:900px;margin:0 auto;padding:4px 24px}
+}
+</style>
+<link rel="stylesheet" href="/static/omnai.css">
+</head>
+<body>
+<header>
+  <h1 style="padding-right:44px">Faturas</h1>
+  <div class="sub" id="sub">a carregar...</div>
+  <div class="filtros" id="filtros"></div>
+</header>
+<main>
+  <div id="erro"></div>
+  <div id="lista"></div>
+</main>
+<nav>
+  <a href="/home"><b>·</b>Home</a>
+  <a href="/hoje"><b id="nHoje">·</b>Hoje</a>
+  <a href="/fazer"><b id="nFaz">·</b>Fazer</a>
+  <a href="/faturas" class="on"><b id="nFat">·</b>Faturas</a>
+  <a href="/empresas"><b>·</b>Empresas</a>
+  <a href="/apps"><b>·</b>Apps</a>
+</nav>
+<script>
+const esc = s => (s==null?"":String(s)).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const EMPRESAS = ["OMNAI","Previnsa","JMSoares","Sopato","Pessoal"];
+let mes = null, itens = [], resumo = [], vista = "validar";
+
+const dinheiro = (v,m) => v==null ? "" :
+  new Intl.NumberFormat("pt-PT",{style:"currency",currency:m||"EUR"}).format(v);
+
+function mesLegivel(s){
+  if(!s) return "";
+  const [a,m] = s.split("-");
+  return ["Jan","Fev","Mar","Abr","Mai","Jun","Jul","Ago","Set","Out","Nov","Dez"][+m-1] + " " + a;
+}
+
+function desenharFiltros(){
+  const meses = [...new Set(resumo.map(r => r.mes))].sort().reverse();
+  const el = document.getElementById("filtros");
+  el.innerHTML = "";
+  const add = (txt, activo, fn) => {
+    const b = document.createElement("button");
+    b.className = "f" + (activo ? " on" : "");
+    b.textContent = txt; b.onclick = fn; el.appendChild(b);
+  };
+  add(vista === "validar" ? "Por validar" : "Resumo", true,
+      () => { vista = vista === "validar" ? "resumo" : "validar"; carregar(); });
+  if(vista === "validar"){
+    meses.forEach(m => {
+      const pend = resumo.filter(r => r.mes === m).reduce((s,r) => s + r.por_validar, 0);
+      add(mesLegivel(m) + (pend ? " · " + pend : ""), mes === m,
+          () => { mes = (mes === m ? null : m); carregar(); });
+    });
+  }
+}
+
+function cartao(f){
+  const el = document.createElement("div");
+  el.className = "c" + (f.aviso ? " aviso" : "");
+  const sel = '<select data-id="' + f.id + '">' + EMPRESAS.map(e =>
+      '<option' + (e === f.empresa ? ' selected' : '') + '>' + e + '</option>').join("") + '</select>';
+  el.innerHTML =
+    '<div class="lin"><span class="forn">' + esc(f.fornecedor || "(sem fornecedor)") + '</span>' +
+      '<span class="val">' + esc(dinheiro(f.valor, f.moeda)) + '</span></div>' +
+    '<div class="meta">' + esc(f.data_fatura || "sem data") + ' · ' + esc(f.empresa) +
+      (f.referencia ? ' · ' + esc(String(f.referencia).slice(0,26)) : '') + '</div>' +
+    (f.aviso === "valor_suspeito" ? '<div class="bandeira">valor invulgar, confirma que é tua</div>' : '') +
+    (f.aviso === "sem_metadados" ? '<div class="bandeira">sem dados legíveis no PDF</div>' : '') +
+    '<div class="acts">' +
+      '<button class="ok" data-a="validar">É minha</button>' +
+      '<button class="no" data-a="ignorar" data-m="nao e minha">Não é minha</button>' +
+      '<button data-a="ignorar" data-m="nao e fatura">Não é fatura</button>' +
+      '<a class="pdf" href="/api/faturas/' + esc(f.id) + '/ficheiro" target="_blank" rel="noopener">Ver PDF</a>' +
+      (f.email_url ? '<a class="pdf" href="' + esc(f.email_url) + '" target="_blank" rel="noopener">Ver email</a>' : '') +
+      sel +
+    '</div>';
+  el.querySelectorAll("button").forEach(b => b.onclick = () => {
+    const empresa = el.querySelector("select").value;
+    agir(f.id, b.dataset.a, el, empresa, b.dataset.m);
+  });
+  return el;
+}
+
+async function agir(id, accao, el, empresa, motivo){
+  const idx = itens.findIndex(x => x.id === id);
+  const copia = itens[idx];
+  el.classList.add("sai");
+  itens = itens.filter(x => x.id !== id);
+  setTimeout(desenhar, 190);
+  try{
+    const q = "/api/faturas/" + encodeURIComponent(id) + "/accao?accao=" + accao +
+              (accao === "validar" && empresa ? "&empresa=" + encodeURIComponent(empresa) : "") +
+              (accao === "ignorar" ? "&motivo=" + encodeURIComponent(motivo || "nao e minha") : "");
+    const r = await fetch(q, {method:"POST"});
+    if(!r.ok) throw new Error("HTTP " + r.status);
+    const j = await r.json().catch(()=>({}));
+    if(j.aplicado === false) throw new Error("nao aplicado");
+    carregarResumo();
+  }catch(e){
+    if(copia && idx >= 0){ itens.splice(idx, 0, copia); desenhar(); }
+    erro("Não consegui gravar: " + e.message);
+  }
+}
+
+function erro(t){
+  const e = document.getElementById("erro");
+  e.textContent = t; e.style.display = "block";
+  setTimeout(() => e.style.display = "none", 4000);
+}
+
+function desenharResumo(){
+  const lista = document.getElementById("lista");
+  const linhas = resumo.filter(r => r.por_validar + r.validadas + r.entregues > 0);
+  lista.innerHTML =
+    '<table class="resumo"><thead><tr><th>Mês</th><th>Empresa</th>' +
+    '<th class="n">Validar</th><th class="n">Prontas</th><th class="n">Total</th></tr></thead><tbody>' +
+    linhas.map(r =>
+      '<tr><td>' + esc(mesLegivel(r.mes)) + '</td><td>' + esc(r.empresa) + '</td>' +
+      '<td class="n' + (r.por_validar ? ' pend' : '') + '">' + r.por_validar + '</td>' +
+      '<td class="n">' + (r.validadas + r.entregues) + '</td>' +
+      '<td class="n">' + (r.eur ? dinheiro(r.eur,"EUR") : "-") +
+        (r.usd ? '<br>' + dinheiro(r.usd,"USD") : '') + '</td></tr>').join("") +
+    '</tbody></table>';
+  document.getElementById("sub").textContent =
+    "totais só contam as validadas · duplicados já fora";
+}
+
+function desenhar(){
+  if(vista === "resumo") return desenharResumo();
+  const lista = document.getElementById("lista");
+  lista.innerHTML = "";
+  if(!itens.length){
+    lista.innerHTML = '<div class="vazio"><b>Nada por validar.</b>' +
+      (mes ? "Neste mês está tudo tratado." : "Todas as faturas passaram pelo teu olho.") + '</div>';
+  } else {
+    itens.forEach(f => lista.appendChild(cartao(f)));
+  }
+  const total = resumo.reduce((s,r) => s + r.por_validar, 0);
+  document.getElementById("sub").textContent =
+    (mes ? mesLegivel(mes) + " · " : "") + itens.length + " por validar" +
+    (mes && total !== itens.length ? " (" + total + " no total)" : "");
+}
+
+async function carregarResumo(){
+  const r = await fetch("/api/faturas/resumo");
+  resumo = (await r.json()).linhas || [];
+  document.getElementById("nFat").textContent =
+    resumo.reduce((s,x) => s + x.por_validar, 0);
+  desenharFiltros();
+}
+
+async function carregar(){
+  try{
+    await carregarResumo();
+    if(vista === "resumo"){ desenhar(); return; }
+    const q = "/api/faturas?estado=por_validar" + (mes ? "&mes=" + mes : "");
+    const r = await fetch(q);
+    if(!r.ok) throw new Error(r.status);
+    itens = (await r.json()).itens || [];
+    desenhar();
+  }catch(e){
+    document.getElementById("sub").textContent = "sem ligação ao servidor";
+    erro("Não consegui carregar.");
+  }
+}
+
+fetch("/api/fazer").then(r => r.json())
+  .then(d => document.getElementById("nFaz").textContent = (d.itens || []).length)
+  .catch(() => {});
+fetch("/api/hoje?limit=100").then(r => r.json())
+  .then(d => document.getElementById("nHoje").textContent = (d.items || []).length)
+  .catch(() => {});
+
+carregar();
+if("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(()=>{});
+</script>
+</body>
+</html>

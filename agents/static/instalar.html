@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Instalar OMNAI</title>
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/static/favicon-16.png">
+<link rel="manifest" href="/manifest.json">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<meta name="theme-color" content="#0d1112" media="(prefers-color-scheme:dark)">
+<meta name="theme-color" content="#f4f6f6" media="(prefers-color-scheme:light)">
+<style>
+:root{ --bg:#f6f7f9; --card:#fff; --tx:#12151a; --tx2:#5b6472; --li:#e4e7ec;
+  --ac:#3f6f6d; --ok:#059669; }
+@media (prefers-color-scheme:dark){
+  :root{ --bg:#0b0d10; --card:#161a20; --tx:#e8ecf1; --tx2:#93a0b0; --li:#242a33;
+         --ac:#7fada9; } }
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--tx);
+  font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  padding:env(safe-area-inset-top) 0 calc(env(safe-area-inset-bottom) + 78px)}
+header{padding:26px 16px 4px;text-align:center}
+header img{width:78px;height:78px;display:block;margin:0 auto 12px;border-radius:19px;box-shadow:0 2px 14px rgba(0,0,0,.12)}
+h1{margin:0;font-size:26px;letter-spacing:-.4px}
+.sub{color:var(--tx2);font-size:14px;margin-top:4px}
+main{padding:10px 16px;max-width:620px;margin:0 auto}
+.cx{background:var(--card);border:1px solid var(--li);border-radius:16px;
+  padding:18px;margin-bottom:14px}
+.qrcx{text-align:center}
+.qr{width:210px;height:210px;display:block;margin:2px auto 10px;
+  border-radius:10px;border:1px solid var(--li)}
+.url{font-size:14px;font-weight:600;color:var(--ac);word-break:break-all;
+  text-decoration:none;display:inline-block}
+.dica{color:var(--tx2);font-size:13.5px;margin-top:8px}
+#instalar{display:none;width:100%;margin-top:14px;font:inherit;font-size:15px;
+  font-weight:700;padding:13px;border-radius:12px;border:none;
+  background:var(--ac);color:#fff;cursor:pointer}
+#instalado{display:none;margin-top:14px;color:var(--ok);font-weight:700;
+  font-size:14px;text-align:center}
+h2{font-size:12px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;
+  color:var(--tx2);margin:0 0 10px}
+ol{margin:0;padding-left:20px}
+li{margin-bottom:7px;font-size:15px}
+li b{font-weight:700}
+.nota{color:var(--tx2);font-size:13px;margin-top:10px;line-height:1.45}
+kbd{background:var(--li);border-radius:5px;padding:1px 6px;font-size:13px;
+  font-family:inherit;font-weight:600}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--card);
+  border-top:1px solid var(--li);padding-bottom:env(safe-area-inset-bottom);z-index:20}
+nav a{flex:1;text-align:center;padding:11px 4px;font-size:12px;font-weight:600;
+  color:var(--tx2);text-decoration:none}
+nav b{display:block;font-size:17px;line-height:1.2}
+@media (min-width:900px){
+  body{display:flex;flex-direction:column;min-height:100vh;padding:0 0 28px}
+  nav{order:-1;position:sticky;top:0;bottom:auto;border-top:none;
+      border-bottom:1px solid var(--li);justify-content:center;gap:6px;padding:0}
+  nav a{flex:none;padding:13px 22px;display:flex;align-items:baseline;gap:8px;
+        font-size:14px;border-bottom:2px solid transparent}
+  nav b{display:inline;font-size:15px;line-height:1}
+  main{max-width:620px}
+}
+</style>
+</head>
+<body>
+<header>
+  <img src="/static/icon-512.png" alt="OMNAI">
+  <h1>Instalar no telemóvel</h1>
+  <div class="sub">Fica com ícone próprio, sem barra de endereço.</div>
+</header>
+<main>
+  <div class="cx qrcx">
+    <svg class="qr" viewBox="0 0 33 33" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges" role="img" aria-label="QR para https://agents.omnai.pt/home"><rect width="33" height="33" fill="#fff"/><path d="M2 2h7v1h-7zM11 2h2v1h-2zM14 2h4v1h-4zM21 2h2v1h-2zM24 2h7v1h-7zM2 3h1v1h-1zM8 3h1v1h-1zM11 3h2v1h-2zM14 3h5v1h-5zM24 3h1v1h-1zM30 3h1v1h-1zM2 4h1v1h-1zM4 4h3v1h-3zM8 4h1v1h-1zM10 4h6v1h-6zM17 4h1v1h-1zM20 4h1v1h-1zM24 4h1v1h-1zM26 4h3v1h-3zM30 4h1v1h-1zM2 5h1v1h-1zM4 5h3v1h-3zM8 5h1v1h-1zM10 5h3v1h-3zM14 5h1v1h-1zM16 5h2v1h-2zM19 5h2v1h-2zM22 5h1v1h-1zM24 5h1v1h-1zM26 5h3v1h-3zM30 5h1v1h-1zM2 6h1v1h-1zM4 6h3v1h-3zM8 6h1v1h-1zM10 6h2v1h-2zM14 6h1v1h-1zM17 6h6v1h-6zM24 6h1v1h-1zM26 6h3v1h-3zM30 6h1v1h-1zM2 7h1v1h-1zM8 7h1v1h-1zM10 7h1v1h-1zM12 7h3v1h-3zM19 7h1v1h-1zM24 7h1v1h-1zM30 7h1v1h-1zM2 8h7v1h-7zM10 8h1v1h-1zM12 8h1v1h-1zM14 8h1v1h-1zM16 8h1v1h-1zM18 8h1v1h-1zM20 8h1v1h-1zM22 8h1v1h-1zM24 8h7v1h-7zM10 9h1v1h-1zM12 9h1v1h-1zM16 9h1v1h-1zM18 9h1v1h-1zM21 9h2v1h-2zM2 10h1v1h-1zM4 10h5v1h-5zM11 10h1v1h-1zM14 10h1v1h-1zM18 10h2v1h-2zM21 10h1v1h-1zM24 10h5v1h-5zM2 11h2v1h-2zM7 11h1v1h-1zM9 11h2v1h-2zM14 11h4v1h-4zM19 11h3v1h-3zM24 11h3v1h-3zM30 11h1v1h-1zM2 12h1v1h-1zM4 12h5v1h-5zM10 12h2v1h-2zM13 12h6v1h-6zM20 12h1v1h-1zM22 12h1v1h-1zM3 13h3v1h-3zM7 13h1v1h-1zM10 13h3v1h-3zM15 13h1v1h-1zM17 13h1v1h-1zM20 13h1v1h-1zM23 13h1v1h-1zM25 13h1v1h-1zM27 13h1v1h-1zM29 13h1v1h-1zM2 14h1v1h-1zM4 14h1v1h-1zM6 14h1v1h-1zM8 14h3v1h-3zM12 14h1v1h-1zM16 14h2v1h-2zM19 14h1v1h-1zM21 14h1v1h-1zM27 14h2v1h-2zM5 15h1v1h-1zM9 15h3v1h-3zM13 15h1v1h-1zM17 15h6v1h-6zM24 15h3v1h-3zM30 15h1v1h-1zM2 16h2v1h-2zM7 16h2v1h-2zM11 16h1v1h-1zM19 16h1v1h-1zM22 16h2v1h-2zM25 16h4v1h-4zM2 17h1v1h-1zM4 17h1v1h-1zM6 17h1v1h-1zM9 17h2v1h-2zM12 17h1v1h-1zM16 17h1v1h-1zM18 17h1v1h-1zM24 17h3v1h-3zM29 17h1v1h-1zM7 18h3v1h-3zM11 18h2v1h-2zM14 18h1v1h-1zM18 18h2v1h-2zM23 18h1v1h-1zM27 18h2v1h-2zM2 19h4v1h-4zM10 19h1v1h-1zM12 19h1v1h-1zM14 19h4v1h-4zM19 19h8v1h-8zM28 19h1v1h-1zM30 19h1v1h-1zM2 20h1v1h-1zM6 20h1v1h-1zM8 20h2v1h-2zM11 20h2v1h-2zM15 20h4v1h-4zM24 20h2v1h-2zM28 20h1v1h-1zM2 21h1v1h-1zM7 21h1v1h-1zM12 21h1v1h-1zM14 21h2v1h-2zM17 21h1v1h-1zM21 21h6v1h-6zM29 21h1v1h-1zM2 22h1v1h-1zM5 22h2v1h-2zM8 22h1v1h-1zM10 22h1v1h-1zM12 22h2v1h-2zM16 22h2v1h-2zM19 22h1v1h-1zM21 22h6v1h-6zM28 22h3v1h-3zM10 23h2v1h-2zM13 23h1v1h-1zM17 23h2v1h-2zM20 23h1v1h-1zM22 23h1v1h-1zM26 23h5v1h-5zM2 24h7v1h-7zM11 24h4v1h-4zM21 24h2v1h-2zM24 24h1v1h-1zM26 24h3v1h-3zM2 25h1v1h-1zM8 25h1v1h-1zM10 25h1v1h-1zM12 25h3v1h-3zM16 25h1v1h-1zM18 25h1v1h-1zM21 25h2v1h-2zM26 25h1v1h-1zM29 25h1v1h-1zM2 26h1v1h-1zM4 26h3v1h-3zM8 26h1v1h-1zM10 26h3v1h-3zM18 26h1v1h-1zM20 26h1v1h-1zM22 26h5v1h-5zM28 26h1v1h-1zM30 26h1v1h-1zM2 27h1v1h-1zM4 27h3v1h-3zM8 27h1v1h-1zM10 27h1v1h-1zM12 27h2v1h-2zM15 27h3v1h-3zM19 27h3v1h-3zM27 27h2v1h-2zM2 28h1v1h-1zM4 28h3v1h-3zM8 28h1v1h-1zM10 28h1v1h-1zM14 28h1v1h-1zM17 28h3v1h-3zM21 28h9v1h-9zM2 29h1v1h-1zM8 29h1v1h-1zM11 29h1v1h-1zM13 29h1v1h-1zM17 29h1v1h-1zM19 29h2v1h-2zM22 29h1v1h-1zM24 29h4v1h-4zM29 29h1v1h-1zM2 30h7v1h-7zM10 30h3v1h-3zM14 30h4v1h-4zM21 30h1v1h-1zM24 30h1v1h-1zM26 30h1v1h-1zM28 30h1v1h-1z" fill="#1d2b2a"/></svg>
+    <a class="url" href="https://agents.omnai.pt/home">agents.omnai.pt/home</a>
+    <div class="dica">Aponta a câmara do telemóvel ao código.</div>
+    <button id="instalar">Instalar agora</button>
+    <div id="instalado">Já estás a correr a app instalada.</div>
+  </div>
+
+  <div class="cx">
+    <h2>iPhone e iPad</h2>
+    <ol>
+      <li>Abre o endereço no <b>Safari</b>. Noutro browser o iOS não deixa instalar.</li>
+      <li>Toca no botão <b>Partilhar</b>, o quadrado com a seta para cima.</li>
+      <li>Desce e escolhe <b>Adicionar ao ecrã principal</b>.</li>
+      <li>Confirma em <b>Adicionar</b>. O ícone OMNAI fica no ecrã.</li>
+    </ol>
+  </div>
+
+  <div class="cx">
+    <h2>Android</h2>
+    <ol>
+      <li>Abre o endereço no <b>Chrome</b>.</li>
+      <li>Menu dos três pontos, canto superior direito.</li>
+      <li><b>Instalar aplicação</b> ou <b>Adicionar ao ecrã principal</b>.</li>
+    </ol>
+    <div class="nota">O botão azul aqui em cima faz isto sozinho, quando o
+      Chrome o permite.</div>
+  </div>
+
+  <div class="cx">
+    <h2>PC, Chrome ou Edge</h2>
+    <ol>
+      <li>Na barra de endereço, à direita, aparece um ícone de instalar.</li>
+      <li>Em alternativa: menu <kbd>⋮</kbd> e depois <b>Instalar OMNAI</b>.</li>
+    </ol>
+    <div class="nota">Instalada, abre em janela própria e fica na barra de
+      tarefas como qualquer outro programa.</div>
+  </div>
+
+  <div class="cx">
+    <h2>Quem consegue entrar</h2>
+    <div class="nota">Neste momento, qualquer pessoa com o endereço. A app
+      não pede palavra-passe e as faturas em PDF estão acessíveis. Enquanto
+      isso não mudar, não partilhes o código.</div>
+  </div>
+</main>
+<nav>
+  <a href="/home"><b>·</b>Home</a>
+  <a href="/hoje"><b>·</b>Hoje</a>
+  <a href="/fazer"><b>·</b>Fazer</a>
+  <a href="/faturas"><b>·</b>Faturas</a>
+  <a href="/empresas"><b>·</b>Empresas</a>
+</nav>
+<script>
+// O Chrome guarda o convite de instalacao e so o entrega a quem o pedir.
+let convite = null;
+const botao = document.getElementById("instalar");
+
+window.addEventListener("beforeinstallprompt", e => {
+  e.preventDefault();
+  convite = e;
+  botao.style.display = "block";
+});
+
+botao.onclick = async () => {
+  if(!convite) return;
+  botao.disabled = true;
+  convite.prompt();
+  const r = await convite.userChoice.catch(() => ({outcome:"dismissed"}));
+  convite = null;
+  if(r.outcome === "accepted"){
+    botao.style.display = "none";
+    document.getElementById("instalado").style.display = "block";
+  }else{
+    botao.disabled = false;
+  }
+};
+
+if(window.matchMedia("(display-mode: standalone)").matches ||
+   window.navigator.standalone === true){
+  document.getElementById("instalado").style.display = "block";
+}
+
+window.addEventListener("appinstalled", () => {
+  botao.style.display = "none";
+  document.getElementById("instalado").style.display = "block";
+});
+
+if("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(()=>{});
+</script>
+</body>
+</html>

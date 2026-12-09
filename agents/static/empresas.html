@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Empresas</title>
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/static/favicon-16.png">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<meta name="theme-color" content="#0d1112" media="(prefers-color-scheme:dark)">
+<meta name="theme-color" content="#f4f6f6" media="(prefers-color-scheme:light)">
+<style>
+:root{ --bg:#f6f7f9; --card:#fff; --tx:#12151a; --tx2:#5b6472; --li:#e4e7ec;
+  --al:#dc2626; --ok:#059669; --ac:#2563eb; --av:#d97706; }
+@media (prefers-color-scheme:dark){
+  :root{ --bg:#0b0d10; --card:#161a20; --tx:#e8ecf1; --tx2:#93a0b0; --li:#242a33; } }
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--tx);
+  font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  padding:env(safe-area-inset-top) 0 calc(env(safe-area-inset-bottom) + 78px)}
+header{position:sticky;top:0;z-index:10;background:var(--bg);
+  padding:16px 16px 10px;border-bottom:1px solid var(--li)}
+h1{margin:0;font-size:25px;letter-spacing:-.4px}
+.sub{color:var(--tx2);font-size:13px;margin-top:2px}
+.filtros{display:flex;gap:7px;overflow-x:auto;padding:10px 0 3px;scrollbar-width:none}
+.filtros::-webkit-scrollbar{display:none}
+.f{white-space:nowrap;font:inherit;font-size:13px;font-weight:600;padding:6px 12px;
+  border-radius:99px;border:1px solid var(--li);background:transparent;
+  color:var(--tx2);cursor:pointer}
+.f.on{background:var(--ac);border-color:var(--ac);color:#fff}
+main{padding:12px 16px;max-width:760px;margin:0 auto}
+.emp{margin-bottom:20px}
+.nome{font-size:12px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;
+  color:var(--tx2);margin:0 0 8px;display:flex;align-items:center;gap:8px}
+.nome i{font-style:normal;background:var(--li);border-radius:99px;
+  font-size:10px;padding:1px 7px}
+.bloco{background:var(--card);border:1px solid var(--li);border-radius:13px;
+  overflow:hidden}
+.r{display:flex;gap:10px;align-items:baseline;padding:11px 13px;
+  border-bottom:1px solid var(--li);cursor:pointer}
+.r:last-child{border-bottom:none}
+.r:active{background:var(--ac-suave,rgba(0,0,0,.03))}
+.r .c{flex:none;width:38%;max-width:170px;color:var(--tx2);font-size:12px}
+.r .v{flex:1;font-size:14.5px;word-break:break-word;font-weight:500}
+.r .v.falta{color:var(--av);font-weight:600;font-size:13px}
+.r .copiado{color:var(--ok);font-size:11px;font-weight:700;flex:none}
+.editar{background:transparent;border:none;color:var(--tx2);font-size:14px;
+  padding:0 2px;cursor:pointer;opacity:.45;flex:none}
+.r input{flex:1;font:inherit;font-size:14px;padding:5px 8px;border-radius:8px;
+  border:1px solid var(--ac);background:var(--bg);color:var(--tx);min-width:0}
+.vazio{text-align:center;padding:48px 20px;color:var(--tx2)}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--card);
+  border-top:1px solid var(--li);padding-bottom:env(safe-area-inset-bottom);z-index:20}
+nav a{flex:1;text-align:center;padding:11px 4px;font-size:12px;font-weight:600;
+  color:var(--tx2);text-decoration:none}
+nav a.on{color:var(--ac)}
+nav b{display:block;font-size:17px;line-height:1.2}
+#erro{display:none;background:var(--al);color:#fff;padding:9px 13px;border-radius:9px;
+  font-size:13px;margin-bottom:9px}
+@media (min-width:900px){
+  body{display:flex;flex-direction:column;min-height:100vh;padding:0 0 28px}
+  nav{order:-1;position:sticky;top:0;bottom:auto;border-top:none;
+      border-bottom:1px solid var(--li);justify-content:center;gap:6px;padding:0}
+  nav a{flex:none;padding:13px 22px;display:flex;align-items:baseline;gap:8px;
+        font-size:14px;border-bottom:2px solid transparent}
+  nav a.on{border-bottom-color:var(--ac)}
+  nav b{display:inline;font-size:15px;line-height:1}
+  header{position:static;padding:22px 24px 12px;width:100%;max-width:900px;
+         margin:0 auto;border-bottom:none}
+  h1{font-size:30px}
+  main{width:100%;max-width:900px;margin:0 auto;padding:4px 24px}
+}
+</style>
+<link rel="stylesheet" href="/static/omnai.css">
+</head>
+<body>
+<header>
+  <h1 style="padding-right:44px">Empresas</h1>
+  <div class="sub" id="sub">a carregar...</div>
+  <div class="filtros" id="filtros"></div>
+</header>
+<main>
+  <div id="erro"></div>
+  <div id="lista"></div>
+</main>
+<nav>
+  <a href="/home"><b>·</b>Home</a>
+  <a href="/hoje"><b id="nHoje">·</b>Hoje</a>
+  <a href="/fazer"><b id="nFaz">·</b>Fazer</a>
+  <a href="/faturas"><b id="nFat">·</b>Faturas</a>
+  <a href="/empresas" class="on"><b>·</b>Empresas</a>
+  <a href="/apps"><b>·</b>Apps</a>
+</nav>
+<script>
+const esc = s => (s==null?"":String(s)).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const ORDEM = ["OMNAI","Previnsa","JMSoares","Sopato","Pessoal"];
+let dados = [], filtro = null;
+
+function erro(t){
+  const e = document.getElementById("erro");
+  e.textContent = t; e.style.display = "block";
+  setTimeout(() => e.style.display = "none", 3500);
+}
+
+// O trabalho real deste ecrã é copiar um NIF para dentro de um formulário.
+async function copiar(texto, el){
+  try{
+    await navigator.clipboard.writeText(texto);
+  }catch(e){
+    const t = document.createElement("textarea");
+    t.value = texto; t.style.position = "fixed"; t.style.opacity = "0";
+    document.body.appendChild(t); t.select();
+    try{ document.execCommand("copy"); }catch(e2){ erro("O browser não deixou copiar."); }
+    document.body.removeChild(t);
+  }
+  const marca = document.createElement("span");
+  marca.className = "copiado"; marca.textContent = "copiado";
+  el.appendChild(marca);
+  setTimeout(() => marca.remove(), 1300);
+}
+
+function linha(d){
+  const el = document.createElement("div");
+  el.className = "r";
+  const tem = !!d.valor;
+  el.innerHTML =
+    '<span class="c">' + esc(d.campo) + '</span>' +
+    '<span class="v' + (tem ? '' : ' falta') + '">' +
+      (tem ? esc(d.valor) : 'por preencher') + '</span>' +
+    '<button class="editar" title="Editar">&#9998;</button>';
+
+  el.onclick = (ev) => {
+    if(ev.target.classList.contains("editar")) return;
+    if(!tem) return editar(d, el);
+    copiar(d.valor, el);
+  };
+  el.querySelector(".editar").onclick = (ev) => { ev.stopPropagation(); editar(d, el); };
+  return el;
+}
+
+function editar(d, el){
+  const antigo = el.innerHTML;
+  el.innerHTML = '<span class="c">' + esc(d.campo) + '</span>';
+  const inp = document.createElement("input");
+  inp.value = d.valor || "";
+  inp.placeholder = "valor";
+  el.appendChild(inp);
+  inp.focus();
+  el.onclick = null;
+
+  const gravar = async () => {
+    const novo = inp.value.trim();
+    if(novo === (d.valor || "")){ el.innerHTML = antigo; carregar(); return; }
+    try{
+      const r = await fetch("/api/empresas/campo", {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({empresa: d.empresa, campo: d.campo, valor: novo}),
+      });
+      if(!r.ok) throw new Error("HTTP " + r.status);
+      d.valor = novo || null;
+    }catch(e){ erro("Não consegui gravar: " + e.message); }
+    carregar();
+  };
+  inp.onblur = gravar;
+  inp.onkeydown = (ev) => {
+    if(ev.key === "Enter") inp.blur();
+    if(ev.key === "Escape"){ inp.onblur = null; el.innerHTML = antigo; carregar(); }
+  };
+}
+
+function desenharFiltros(){
+  const el = document.getElementById("filtros");
+  el.innerHTML = "";
+  const add = (txt, on, fn) => {
+    const b = document.createElement("button");
+    b.className = "f" + (on ? " on" : "");
+    b.textContent = txt; b.onclick = fn; el.appendChild(b);
+  };
+  add("Todas", !filtro, () => { filtro = null; desenhar(); });
+  ORDEM.forEach(e => {
+    if(!dados.some(d => d.empresa === e)) return;
+    const falta = dados.filter(d => d.empresa === e && !d.valor).length;
+    add(e + (falta ? " · " + falta : ""), filtro === e,
+        () => { filtro = (filtro === e ? null : e); desenhar(); });
+  });
+}
+
+function desenhar(){
+  desenharFiltros();
+  const lista = document.getElementById("lista");
+  lista.innerHTML = "";
+  const empresas = ORDEM.filter(e =>
+    dados.some(d => d.empresa === e) && (!filtro || filtro === e));
+
+  if(!empresas.length){
+    lista.innerHTML = '<div class="vazio">Sem dados.</div>';
+    return;
+  }
+
+  empresas.forEach(e => {
+    const campos = dados.filter(d => d.empresa === e);
+    const falta = campos.filter(d => !d.valor).length;
+    const bloco = document.createElement("div");
+    bloco.className = "emp";
+    const h = document.createElement("div");
+    h.className = "nome";
+    h.innerHTML = esc(e) + (falta ? '<i>' + falta + ' por preencher</i>' : '');
+    bloco.appendChild(h);
+    const caixa = document.createElement("div");
+    caixa.className = "bloco";
+    campos.forEach(d => caixa.appendChild(linha(d)));
+    bloco.appendChild(caixa);
+    lista.appendChild(bloco);
+  });
+
+  const falta = dados.filter(d => !d.valor).length;
+  document.getElementById("sub").textContent =
+    "toca para copiar · lápis para editar" + (falta ? " · " + falta + " por preencher" : "");
+}
+
+async function carregar(){
+  try{
+    const r = await fetch("/api/empresas");
+    if(!r.ok) throw new Error(r.status);
+    dados = (await r.json()).dados || [];
+    desenhar();
+  }catch(e){
+    document.getElementById("sub").textContent = "sem ligação ao servidor";
+  }
+}
+
+fetch("/api/hoje?limit=100").then(r => r.json())
+  .then(d => document.getElementById("nHoje").textContent = (d.items||[]).length).catch(()=>{});
+fetch("/api/fazer").then(r => r.json())
+  .then(d => document.getElementById("nFaz").textContent = (d.itens||[]).length).catch(()=>{});
+fetch("/api/faturas/resumo").then(r => r.json())
+  .then(d => document.getElementById("nFat").textContent =
+        (d.linhas||[]).reduce((s,x) => s + x.por_validar, 0)).catch(()=>{});
+
+carregar();
+if("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(()=>{});
+</script>
+</body>
+</html>

@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>OMNAI</title>
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/static/favicon-16.png">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<meta name="theme-color" content="#0d1112" media="(prefers-color-scheme:dark)">
+<meta name="theme-color" content="#f4f6f6" media="(prefers-color-scheme:light)">
+<style>
+:root{ --bg:#f6f7f9; --card:#fff; --tx:#12151a; --tx2:#5b6472; --li:#e4e7ec;
+  --al:#dc2626; --ok:#059669; --ac:#2563eb; --av:#d97706; }
+@media (prefers-color-scheme:dark){
+  :root{ --bg:#0b0d10; --card:#161a20; --tx:#e8ecf1; --tx2:#93a0b0; --li:#242a33; } }
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--tx);
+  font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  padding:env(safe-area-inset-top) 0 calc(env(safe-area-inset-bottom) + 78px)}
+header{padding:20px 16px 10px}
+h1{margin:0;font-size:27px;letter-spacing:-.4px}
+.sub{color:var(--tx2);font-size:13px;margin-top:2px;text-transform:capitalize}
+main{padding:4px 16px;max-width:760px;margin:0 auto}
+.resumo{background:var(--card);border:1px solid var(--li);border-radius:14px;
+  padding:14px 15px;margin-bottom:14px;font-size:15px;line-height:1.5}
+.resumo .velho{color:var(--av);font-size:12px;font-weight:700;display:block;margin-bottom:6px}
+.sec{font-size:11px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;
+  color:var(--tx2);margin:20px 0 9px;display:flex;gap:7px;align-items:center}
+.sec span{background:var(--li);border-radius:99px;font-size:10px;padding:1px 7px}
+.p{background:var(--card);border:1px solid var(--li);border-radius:12px;
+  padding:12px 13px;margin-bottom:8px;display:flex;gap:11px;align-items:flex-start}
+.p .n{flex:none;width:22px;height:22px;border-radius:99px;background:var(--ac);color:#fff;
+  font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;
+  margin-top:1px}
+.p .corpo{flex:1;min-width:0}
+.p .txt{font-size:15px;line-height:1.35;word-break:break-word;font-weight:500}
+.p .meta{color:var(--tx2);font-size:12.5px;margin-top:3px;word-break:break-word}
+.p .acts{display:flex;gap:7px;margin-top:10px;flex-wrap:wrap;align-items:center}
+.p button{font:inherit;font-size:13px;font-weight:600;padding:6px 12px;border-radius:9px;
+  border:1px solid var(--li);background:transparent;color:var(--tx2);cursor:pointer}
+.p button.pri{border-color:var(--ok);color:var(--ok)}
+.p button:disabled{opacity:.5;cursor:default}
+.p button:active{transform:scale(.97)}
+.p a.abrir{font-size:13px;font-weight:600;color:var(--ac);text-decoration:none;
+  padding:6px 2px;margin-left:auto;white-space:nowrap}
+.p.sai{opacity:0;transform:translateX(28px);transition:.22s}
+.i{background:var(--card);border:1px solid var(--li);border-radius:11px;
+  padding:10px 12px;margin-bottom:7px;display:flex;gap:9px;align-items:baseline}
+.i.p0{border-left:3px solid var(--al)}
+.i.atraso{border-left:3px solid var(--av)}
+.i .t{flex:1;font-size:14px;line-height:1.35;word-break:break-word}
+.chip{background:var(--li);border-radius:99px;padding:1px 7px;font-size:11px;
+  font-weight:600;color:var(--tx2);flex:none}
+.prazo{font-size:11px;font-weight:700;color:var(--al);white-space:nowrap;flex:none}
+.cards{display:grid;grid-template-columns:1fr 1fr 1fr;gap:9px;margin:2px 0 4px}
+.k{background:var(--card);border:1px solid var(--li);border-radius:13px;
+  padding:13px;text-decoration:none;color:inherit;display:block}
+.k b{display:block;font-size:26px;line-height:1.1;letter-spacing:-.5px}
+.k small{color:var(--tx2);font-size:12px}
+.fecho{background:var(--card);border:1px solid var(--av);border-radius:12px;
+  padding:12px 13px;margin-bottom:12px;font-size:14px}
+.fecho b{color:var(--av)}
+.vazio{text-align:center;padding:40px 20px;color:var(--tx2)}
+#fila{display:none;background:var(--card);border:1px solid var(--li);color:var(--tx2);padding:8px 13px;border-radius:10px;font-size:12.5px;font-weight:600;margin-bottom:10px}
+#erro{display:none;background:var(--al);color:#fff;padding:9px 14px;
+  border-radius:10px;font-size:13px;margin-bottom:10px}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--card);
+  border-top:1px solid var(--li);padding-bottom:env(safe-area-inset-bottom);z-index:20}
+nav a{flex:1;text-align:center;padding:11px 4px;font-size:12px;font-weight:600;
+  color:var(--tx2);text-decoration:none}
+nav a.on{color:var(--ac)}
+nav b{display:block;font-size:17px;line-height:1.2}
+@media (min-width:900px){
+  body{display:flex;flex-direction:column;min-height:100vh;padding:0 0 28px}
+  nav{order:-1;position:sticky;top:0;bottom:auto;border-top:none;
+      border-bottom:1px solid var(--li);justify-content:center;gap:6px;padding:0}
+  nav a{flex:none;padding:13px 22px;display:flex;align-items:baseline;gap:8px;
+        font-size:14px;border-bottom:2px solid transparent}
+  nav a.on{border-bottom-color:var(--ac)}
+  nav b{display:inline;font-size:15px;line-height:1}
+  header{padding:22px 24px 12px;width:100%;max-width:900px;margin:0 auto}
+  h1{font-size:31px}
+  main{width:100%;max-width:900px;margin:0 auto;padding:4px 24px}
+}
+#versao{display:block;text-align:center;margin:6px 0 0;font-size:11px;color:var(--tx2);opacity:.55}
+.inst{display:block;text-align:center;margin:22px 0 4px;font-size:13px;font-weight:600;color:var(--tx2);text-decoration:none}
+</style>
+<link rel="stylesheet" href="/static/omnai.css">
+<script src="/static/fila.js"></script>
+</head>
+<body>
+<header>
+  <h1 style="padding-right:44px" id="saudacao">Bom dia</h1>
+  <div class="sub" id="sub">a carregar...</div>
+</header>
+<main><div id="erro"></div><div id="fila"></div><div id="conteudo"></div><div id="versao"></div><a class="inst" id="instalarLink" href="/instalar">Instalar no telemóvel &rsaquo;</a></main>
+<nav>
+  <a href="/home" class="on"><b>·</b>Home</a>
+  <a href="/hoje"><b id="nHoje">·</b>Hoje</a>
+  <a href="/fazer"><b id="nFaz">·</b>Fazer</a>
+  <a href="/faturas"><b id="nFat">·</b>Faturas</a>
+  <a href="/empresas"><b>·</b>Empresas</a>
+  <a href="/apps"><b>·</b>Apps</a>
+</nav>
+<script>
+const esc = s => (s==null?"":String(s)).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+function saudacao(){
+  const h = new Date().getHours();
+  return h < 13 ? "Bom dia" : (h < 20 ? "Boa tarde" : "Boa noite");
+}
+
+function dias(p){
+  if(!p) return null;
+  const a = new Date(p + "T00:00:00");
+  const b = new Date(new Date().toISOString().slice(0,10) + "T00:00:00");
+  return Math.round((a - b) / 86400000);
+}
+
+function prazoTxt(p){
+  const d = dias(p);
+  if(d === null) return "";
+  if(d < 0) return "há " + (-d) + "d";
+  if(d === 0) return "hoje";
+  if(d === 1) return "amanhã";
+  return "em " + d + "d";
+}
+
+function mostrarErro(t){
+  const e = document.getElementById("erro");
+  e.textContent = t; e.style.display = "block";
+  setTimeout(() => e.style.display = "none", 5000);
+}
+
+function rotuloAbrir(t){
+  if(t === "concurso_novo") return "Ver anúncio";
+  if(t && t.indexOf("email") === 0) return "Abrir email";
+  return "Abrir";
+}
+
+// A prioridade sai do ecrã logo. Esperar pela resposta era o que fazia
+// os botões parecerem mortos.
+async function agir(id, accao, el){
+  enterrar(id);
+  enfileirar(id, accao, 7);
+  el.classList.add("sai");
+  setTimeout(() => el.remove(), 230);
+  enviarFila();
+}
+
+// O separador abre-se já, antes do await, senão o browser bloqueia-o.
+async function rascunho(id, btn){
+  const antes = btn.textContent;
+  btn.disabled = true; btn.textContent = "a escrever...";
+  const w = window.open("", "_blank");
+  if(w) try{ w.document.write("<p style='font:16px sans-serif;padding:24px'>" +
+    "A escrever o rascunho no Gmail...</p>"); }catch(e){}
+  try{
+    const r = await fetch("/api/item/" + encodeURIComponent(id) + "/rascunho",
+                          {method:"POST"});
+    const j = await r.json().catch(() => ({}));
+    if(!r.ok || !j.ok) throw new Error(j.erro || ("HTTP " + r.status));
+    const u = j.url || j.url_conversa;
+    if(u && w) w.location = u;
+    else if(u) window.open(u, "_blank", "noopener");
+    else if(w) w.close();
+    btn.textContent = "rascunho pronto";
+  }catch(e){
+    if(w) w.close();
+    mostrarErro("Rascunho falhou: " + e.message);
+    btn.textContent = antes; btn.disabled = false;
+  }
+}
+
+function prioridade(x, i){
+  const el = document.createElement("div");
+  el.className = "p";
+  const quem = x.de ? x.de.replace(/<.*>/, "").replace(/"/g, "").trim() : "";
+  const meta = [x.empresa, x.assunto || quem].filter(Boolean).join(" · ");
+  el.innerHTML =
+    '<div class="n">' + (i+1) + '</div>' +
+    '<div class="corpo">' +
+      '<div class="txt">' + esc(x.texto || "") + '</div>' +
+      (meta ? '<div class="meta">' + esc(meta) + '</div>' : '') +
+      (x.id ? '<div class="acts">' +
+        '<button class="pri" data-a="done">Feito</button>' +
+        '<button data-a="snooze">Adiar 7d</button>' +
+        (x.rascunho ? '<button class="rasc">Rascunho</button>' : '') +
+        (x.link ? '<a class="abrir" href="' + esc(x.link) + '" target="_blank" ' +
+                  'rel="noopener">' + esc(rotuloAbrir(x.tipo)) + ' &rsaquo;</a>' : '') +
+        '</div>' : '') +
+    '</div>';
+  el.querySelectorAll("button[data-a]").forEach(b =>
+    b.onclick = () => agir(x.id, b.dataset.a, el));
+  const rb = el.querySelector("button.rasc");
+  if(rb) rb.onclick = () => rascunho(x.id, rb);
+  return el;
+}
+
+function desenhar(d){
+  document.getElementById("saudacao").textContent = saudacao();
+  document.getElementById("sub").textContent =
+    new Date(d.data + "T00:00:00").toLocaleDateString("pt-PT",
+      {weekday:"long", day:"numeric", month:"long"});
+
+  document.getElementById("nHoje").textContent = d.contagens.hoje;
+  document.getElementById("nFaz").textContent = d.contagens.fazer;
+  document.getElementById("nFat").textContent = d.contagens.faturas;
+
+  const p = [];
+
+  p.push('<div class="cards">' +
+    '<a class="k" href="/hoje"><b>' + d.contagens.hoje + '</b><small>a despachar</small></a>' +
+    '<a class="k" href="/fazer"><b>' + d.contagens.fazer + '</b><small>a fazer</small></a>' +
+    '<a class="k" href="/faturas"><b>' + d.contagens.faturas + '</b><small>a validar</small></a>' +
+    '</div>');
+
+  if(d.em_fecho){
+    p.push('<div class="fecho"><b>Fecho contabilístico em curso</b> · dia ' + d.dia_do_mes +
+      ' de 10. Compilar, reconciliar e enviar às contabilidades.</div>');
+  }
+
+  const b = d.briefing || {};
+  if(b.resumo){
+    // 19-08-2026: a unica ressalva que faz sentido e a da data. A nota
+    // "N destes temas ja esta tratado" saiu: vinha DEPOIS do paragrafo que
+    // abria com o tema tratado, e ninguem le a correccao antes do erro.
+    const nota = b.de_hoje ? '' : 'briefing de ' + b.data + ', ainda não correu hoje';
+    p.push('<div class="resumo">' +
+      (nota ? '<span class="velho">' + esc(nota) + '</span>' : '') +
+      esc(b.resumo) + '</div>');
+  }else if(b.resumo_a_actualizar){
+    p.push('<div class="resumo"><span class="velho">' +
+      'despachaste temas que o resumo descrevia, a reescrever</span>' +
+      'A lista em baixo já é a certa.</div>');
+    // Uma tentativa, nao um ciclo. Se ainda nao estiver pronto, o proximo
+    // refresh normal apanha.
+    if(!window.__resumoPedido){
+      window.__resumoPedido = true;
+      setTimeout(() => {
+        fetch("/api/home", {cache: "no-store"}).then(r => r.json())
+          .then(desenhar).catch(()=>{});
+      }, 9000);
+    }
+  }else if(b.resumo_obsoleto){
+    p.push('<div class="resumo"><span class="velho">' +
+      'briefing de ' + esc(b.data) + ', já tratado por inteiro</span>' +
+      'Despachaste tudo o que o briefing dessa manhã levantava. ' +
+      'O que está em baixo é o que continua em aberto.</div>');
+  }
+
+  const pri = (b.prioridades || [])
+                .filter(x => !x.id || !enterrado(x.id));
+  if(pri.length){
+    p.push('<div class="sec">Prioridades do dia<span>' + pri.length + '</span></div>');
+    p.push('<div id="prio"></div>');
+  }
+
+  if((d.urgentes || []).length){
+    p.push('<div class="sec">Com prazo a fechar<span>' + d.urgentes.length + '</span></div>');
+    d.urgentes.forEach(u => {
+      p.push('<div class="i p0"><span class="chip">' + esc(u.empresa || "?") + '</span>' +
+        '<span class="t">' + esc(u.titulo || "") + '</span>' +
+        (u.prazo ? '<span class="prazo">' + esc(prazoTxt(u.prazo)) + '</span>' : '') + '</div>');
+    });
+  }
+
+  if((d.tarefas_hoje || []).length){
+    p.push('<div class="sec">Tuas, para hoje ou atrasadas<span>' + d.tarefas_hoje.length + '</span></div>');
+    d.tarefas_hoje.forEach(t => {
+      p.push('<div class="i atraso"><span class="chip">' + esc(t.empresa || "?") + '</span>' +
+        '<span class="t">' + esc(t.titulo || "") + '</span>' +
+        '<span class="prazo">' + esc(prazoTxt(t.prazo)) + '</span></div>');
+    });
+  }
+
+  if(!b.resumo && !pri.length && !(d.urgentes||[]).length && !(d.tarefas_hoje||[]).length){
+    p.push('<div class="vazio">Nada a arder. Os números em cima levam-te ao resto.</div>');
+  }
+
+  document.getElementById("conteudo").innerHTML = p.join("");
+
+  const caixa = document.getElementById("prio");
+  if(caixa) pri.forEach((x, i) => caixa.appendChild(prioridade(x, i)));
+}
+
+fetch("/api/home").then(r => r.json()).then(desenhar).catch(() => {
+  document.getElementById("sub").textContent = "sem ligação ao servidor";
+});
+
+if(window.matchMedia("(display-mode: standalone)").matches ||
+   window.navigator.standalone === true){
+  document.getElementById("instalarLink").style.display = "none";
+}
+
+// Mostra que versao do ecra esta mesmo carregada, para nao termos de
+// adivinhar se o telemovel apanhou a actualizacao.
+fetch("/sw.js", {cache: "no-store"}).then(r => r.text()).then(t => {
+  const m = t.match(/omnai-cockpit-(v\d+)/);
+  const el = document.getElementById("versao");
+  if(m && el) el.textContent = "ecrã " + m[1];
+}).catch(()=>{});
+
+if("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(()=>{});
+</script>
+</body>
+</html>

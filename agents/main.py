@@ -65,6 +65,8 @@ AGENTS = {
     "carlos":  {"role": "Dispatcher",      "areas": ["routing", "briefings"]},
 }
 
+from services import confianca as _confianca  # 16-10-2026
+
 WORKERS = {
     "briefing-carlos": briefing_inbox.run,  # v9.2 substitui o worker antigo
     "email-scan": email_scan.run,
@@ -84,6 +86,7 @@ WORKERS = {
     "ciclo-fecho-dia3": ciclo_fecho_contabilistico.run_extractos,
     "ciclo-fecho-dia9": ciclo_fecho_contabilistico.run_deadline,
     "learn-from-sapo-trash": learn_from_sapo_trash.run,
+    "confianca-sync": _confianca.run,  # 16-10-2026
 }
 
 from contextlib import asynccontextmanager

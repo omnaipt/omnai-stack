@@ -48,7 +48,7 @@ IMAP_CONFIG_FILE = SECRETS_DIR / "imap_accounts.json"
 # usa pastas separadas. No OMNAI/Hostinger, archive vai para Archive (criar
 # se nao existir), delete continua a ir para Trash/Deleted Items.
 _DOMAIN_ARCHIVE_FOLDER = {
-    "sapo.pt": "Lixo",
+    "sapo.pt": "Triagem",  # 16-10-2026: era Lixo; o learner aprendia com o que o agente la punha
     "hostinger.com": "Archive",
     "omnai.pt": "Archive",  # entrega via Hostinger
 }

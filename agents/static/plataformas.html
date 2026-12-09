@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Plataformas · OMNAI</title>
+<link rel="manifest" href="/manifest.json">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<meta name="theme-color" content="#0d1112" media="(prefers-color-scheme:dark)">
+<meta name="theme-color" content="#f4f6f6" media="(prefers-color-scheme:light)">
+<style>
+:root{ --bg:#f6f7f9; --card:#fff; --tx:#12151a; --tx2:#5b6472; --li:#e4e7ec;
+  --al:#dc2626; --ok:#059669; --ac:#2563eb; --av:#d97706; }
+@media (prefers-color-scheme:dark){
+  :root{ --bg:#0b0d10; --card:#161a20; --tx:#e8ecf1; --tx2:#93a0b0; --li:#242a33; } }
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--tx);
+  font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  padding:env(safe-area-inset-top) 0 calc(env(safe-area-inset-bottom) + 78px)}
+header{padding:20px 16px 10px}
+h1{margin:0;font-size:27px;letter-spacing:-.4px}
+.sub{color:var(--tx2);font-size:13px;margin-top:2px}
+main{padding:4px 16px;max-width:760px;margin:0 auto}
+.sec{font-size:11px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;
+  color:var(--tx2);margin:20px 0 9px;display:flex;gap:7px;align-items:center}
+.sec .dot{width:8px;height:8px;border-radius:99px;flex:none}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+@media (min-width:640px){.grid{grid-template-columns:1fr 1fr 1fr}}
+a.btn{background:var(--card);border:1px solid var(--li);border-radius:12px;
+  padding:12px 13px;text-decoration:none;color:inherit;display:block;min-height:64px}
+a.btn:active{transform:scale(.98)}
+a.btn b{display:block;font-size:15px;line-height:1.3;letter-spacing:-.2px}
+a.btn small{color:var(--tx2);font-size:12px;line-height:1.3;display:block;margin-top:3px}
+a.btn .ext{float:right;color:var(--tx2);font-size:12px;margin-left:6px}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--card);
+  border-top:1px solid var(--li);padding-bottom:env(safe-area-inset-bottom);z-index:20}
+nav a{flex:1;text-align:center;padding:11px 4px;font-size:12px;font-weight:600;
+  color:var(--tx2);text-decoration:none}
+nav a.on{color:var(--ac)}
+nav b{display:block;font-size:17px;line-height:1.2}
+@media (min-width:900px){
+  body{display:flex;flex-direction:column;min-height:100vh;padding:0 0 28px}
+  nav{order:-1;position:sticky;top:0;bottom:auto;border-top:none;
+      border-bottom:1px solid var(--li);justify-content:center;gap:6px;padding:0}
+  nav a{flex:none;padding:13px 22px;display:flex;align-items:baseline;gap:8px;
+        font-size:14px;border-bottom:2px solid transparent}
+  nav a.on{border-bottom-color:var(--ac)}
+  nav b{display:inline;font-size:15px;line-height:1}
+  header{padding:22px 24px 12px;width:100%;max-width:900px;margin:0 auto}
+  h1{font-size:31px}
+  main{width:100%;max-width:900px;margin:0 auto;padding:4px 24px}
+}
+</style>
+<link rel="stylesheet" href="/static/omnai.css">
+</head>
+<body>
+<header>
+  <h1>Plataformas</h1>
+  <div class="sub">atalhos para as aplicações de cada empresa</div>
+</header>
+<main>
+
+<div class="sec"><span class="dot" style="background:#2563eb"></span>OMNAI</div>
+<div class="grid">
+  <a class="btn" href="https://fitness.palaestraos.app" target="_blank" rel="noopener"><span class="ext">↗</span><b>Palaestra OS</b><small>gestão do ginásio, aulas e escalas</small></a>
+  <a class="btn" href="https://nostos.pt" target="_blank" rel="noopener"><span class="ext">↗</span><b>Nostos</b><small>backoffice restaurantes, reservas e turnos</small></a>
+  <a class="btn" href="https://crm.omnai.pt" target="_blank" rel="noopener"><span class="ext">↗</span><b>OMNAI CRM</b><small>funil comercial dos SaaS</small></a>
+  <a class="btn" href="https://dashboard.stripe.com" target="_blank" rel="noopener"><span class="ext">↗</span><b>Stripe</b><small>pagamentos e subscrições</small></a>
+  <a class="btn" href="https://www.moloni.pt" target="_blank" rel="noopener"><span class="ext">↗</span><b>Moloni</b><small>faturação da OMNAI</small></a>
+  <a class="btn" href="https://bill.pt" target="_blank" rel="noopener"><span class="ext">↗</span><b>Bill.pt</b><small>faturação certificada Palaestra</small></a>
+  <a class="btn" href="https://omnai.pt" target="_blank" rel="noopener"><span class="ext">↗</span><b>omnai.pt</b><small>site institucional</small></a>
+  <a class="btn" href="https://www.notion.so" target="_blank" rel="noopener"><span class="ext">↗</span><b>Notion</b><small>activity log e bases de trabalho</small></a>
+  <a class="btn" href="https://mail.google.com/mail/u/?authuser=david.sardinha@omnai.pt" target="_blank" rel="noopener"><span class="ext">↗</span><b>Email OMNAI</b><small>david.sardinha@omnai.pt</small></a>
+</div>
+
+<div class="sec"><span class="dot" style="background:#dc2626"></span>Previnsa</div>
+<div class="grid">
+  <a class="btn" href="https://previnsa-crm.vercel.app" target="_blank" rel="noopener"><span class="ext">↗</span><b>Previnsa CRM</b><small>pipeline, análise de cadernos, pricing</small></a>
+  <a class="btn" href="https://sbadeploy.vercel.app/?admin=f1713f5e3bcb4281b8ce6c4fcd4ccece" target="_blank" rel="noopener"><span class="ext">↗</span><b>AFOCELCA</b><small>gestão: presenças, escalas e folhas de horas</small></a>
+  <a class="btn" href="https://outlook.office.com" target="_blank" rel="noopener"><span class="ext">↗</span><b>Outlook</b><small>david.sardinha@previnsa.com</small></a>
+  <a class="btn" href="https://teams.microsoft.com" target="_blank" rel="noopener"><span class="ext">↗</span><b>Teams</b><small>reuniões GSA e Previnsa ES</small></a>
+  <a class="btn" href="https://community.vortal.biz" target="_blank" rel="noopener"><span class="ext">↗</span><b>Vortal</b><small>procurement público</small></a>
+  <a class="btn" href="https://www.acingov.pt" target="_blank" rel="noopener"><span class="ext">↗</span><b>AcinGov</b><small>plataforma de concursos</small></a>
+  <a class="btn" href="https://www.base.gov.pt" target="_blank" rel="noopener"><span class="ext">↗</span><b>BASE.gov</b><small>contratos públicos</small></a>
+</div>
+
+<div class="sec"><span class="dot" style="background:#d97706"></span>JMSoares</div>
+<div class="grid">
+  <a class="btn" href="https://jms-ops.vercel.app" target="_blank" rel="noopener"><span class="ext">↗</span><b>JMS Ops</b><small>obras, assistências e agenda de técnicos</small></a>
+  <a class="btn" href="https://www.acingov.pt" target="_blank" rel="noopener"><span class="ext">↗</span><b>AcinGov</b><small>concursos (AdC submetido aqui)</small></a>
+  <a class="btn" href="https://www.base.gov.pt" target="_blank" rel="noopener"><span class="ext">↗</span><b>BASE.gov</b><small>monitorização de concursos</small></a>
+  <a class="btn" href="https://diariodarepublica.pt" target="_blank" rel="noopener"><span class="ext">↗</span><b>Diário da República</b><small>anúncios e legislação</small></a>
+  <a class="btn" href="https://outlook.office.com" target="_blank" rel="noopener"><span class="ext">↗</span><b>Email JMSoares</b><small>david.sardinha@jmsoares.pt</small></a>
+</div>
+
+<div class="sec"><span class="dot" style="background:#059669"></span>Sopato</div>
+<div class="grid">
+  <a class="btn" href="https://sopato.vercel.app" target="_blank" rel="noopener"><span class="ext">↗</span><b>App Sopato</b><small>rendas, reconciliação bancária, acertos</small></a>
+  <a class="btn" href="https://fiz.pt" target="_blank" rel="noopener"><span class="ext">↗</span><b>Fiz.pt</b><small>faturas-recibo aos inquilinos</small></a>
+  <a class="btn" href="https://mail.google.com/mail/u/?authuser=sopato.cascais@gmail.com" target="_blank" rel="noopener"><span class="ext">↗</span><b>Gmail Sopato</b><small>sopato.cascais@gmail.com</small></a>
+  <a class="btn" href="https://www.aguasdecascais.pt" target="_blank" rel="noopener"><span class="ext">↗</span><b>Águas de Cascais</b><small>contratos e faturas de água</small></a>
+</div>
+
+<div class="sec"><span class="dot" style="background:#93a0b0"></span>Infraestrutura</div>
+<div class="grid">
+  <a class="btn" href="https://vercel.com/omnai1" target="_blank" rel="noopener"><span class="ext">↗</span><b>Vercel</b><small>deploys (team omnai1)</small></a>
+  <a class="btn" href="https://supabase.com/dashboard/projects" target="_blank" rel="noopener"><span class="ext">↗</span><b>Supabase</b><small>bases de dados e edge functions</small></a>
+  <a class="btn" href="https://github.com/omnaipt" target="_blank" rel="noopener"><span class="ext">↗</span><b>GitHub</b><small>org omnaipt</small></a>
+  <a class="btn" href="https://hpanel.hostinger.com" target="_blank" rel="noopener"><span class="ext">↗</span><b>Hostinger</b><small>DNS, email e VPS</small></a>
+  <a class="btn" href="https://resend.com/emails" target="_blank" rel="noopener"><span class="ext">↗</span><b>Resend</b><small>email transaccional</small></a>
+  <a class="btn" href="https://n8n.omnai.pt" target="_blank" rel="noopener"><span class="ext">↗</span><b>n8n</b><small>integrações e webhooks</small></a>
+  <a class="btn" href="https://uptime.omnai.pt" target="_blank" rel="noopener"><span class="ext">↗</span><b>Uptime Kuma</b><small>monitorização da stack</small></a>
+</div>
+
+</main>
+<nav>
+  <a href="/home"><b>·</b>Home</a>
+  <a href="/hoje"><b>·</b>Hoje</a>
+  <a href="/fazer"><b>·</b>Fazer</a>
+  <a href="/faturas"><b>·</b>Faturas</a>
+  <a href="/empresas"><b>·</b>Empresas</a>
+  <a href="/apps" class="on"><b>·</b>Apps</a>
+</nav>
+</body>
+</html>

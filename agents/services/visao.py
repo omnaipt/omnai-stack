@@ -32,9 +32,14 @@ async def generate_multimodal(system: str, prompt: str, imagens: list[tuple[byte
         if b:
             conteudo.append(b)
     conteudo.append({"type": "text", "text": prompt})
-    msg = await _get_client().messages.create(
-        model=model or MODEL, max_tokens=max_tokens, system=system,
-        messages=[{"role": "user", "content": conteudo}])
+    try:
+        msg = await _get_client().messages.create(
+            model=model or MODEL, max_tokens=max_tokens, system=system,
+            messages=[{"role": "user", "content": conteudo}])
+    except Exception as exc:  # 16-10-2026: cartao P0 quando falta saldo
+        from services.llm import avisar_erro
+        await avisar_erro(exc)
+        raise
     return "\n".join(b.text for b in msg.content if isinstance(getattr(b, "text", None), str)).strip()
 
 

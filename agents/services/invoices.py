@@ -100,7 +100,9 @@ async def extract_metadata(
         f"Texto do PDF (truncado):\n{text[:6000]}\n\nExtrai metadados."
     )
     try:
-        resp = await generate(system=METADATA_SYSTEM, prompt=prompt, max_tokens=400)
+        from services.llm import MODEL_RAPIDO  # 16-10-2026
+        resp = await generate(system=METADATA_SYSTEM, prompt=prompt, max_tokens=1500,
+                              model=MODEL_RAPIDO, effort="low")
     except Exception as exc:
         return {"supplier": None, "date": None, "amount": None, "error": f"llm: {exc}"}
 

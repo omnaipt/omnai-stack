@@ -125,7 +125,8 @@ def list_inbox_messages(account: str, hours: int = 24, cap: int = 50) -> list[di
     svc = _service(account)
     try:
         result = svc.users().messages().list(
-            userId="me", q="in:inbox", maxResults=cap
+            # 16-10-2026: antes era so in:inbox e o parametro hours era ignorado.
+            userId="me", q=f"in:inbox newer_than:{max(4, hours // 24 + 1)}d", maxResults=cap
         ).execute()
     except HttpError as exc:
         log.warning("gmail.list_failed", account=account, err=str(exc))
