@@ -232,10 +232,11 @@ function desenhar(d){
     const el = document.getElementById("pacotesTxt");
     if(!el || !c.empresas) return;
     const M = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
-    const abertas = c.empresas.filter(e => e.estado === "em_falta" || e.estado === "sem_dados").map(e => e.empresa);
-    const dd = c.dias_para_prazo;
-    el.textContent = M[+c.mes.slice(5) - 1] + ": " +
-      (abertas.length ? abertas.join(", ") + " por fechar" : "tudo fechado") +
+    const lista = c.empresas.filter(e => e.estado === "em_falta" || e.estado === "sem_dados")
+                            .sort((x, y) => x.periodo.dias_para_prazo - y.periodo.dias_para_prazo);
+    const abertas = lista.map(e => e.empresa);
+    const dd = lista.length ? lista[0].periodo.dias_para_prazo : 99;
+    el.textContent = (abertas.length ? "por entregar: " + abertas.join(", ") : "nada em atraso") +
       (abertas.length ? " · " + (dd < 0 ? "prazo passou" : dd === 0 ? "prazo é hoje" : dd === 1 ? "falta 1 dia" : "faltam " + dd + " dias") : "");
     if(abertas.length && dd <= 3) document.getElementById("pacotes").style.borderColor = "var(--av)";
   }).catch(() => {});

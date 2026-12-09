@@ -65,7 +65,7 @@ import contabilidade_api as c
 async def main():
     r = json.loads((await c.api_painel("2026-11")).body)
     for e in r["empresas"]:
-        print(" ", e["empresa"], "|", e["estado"], "|", "; ".join(f["texto"] for f in e["faltas"]),
+        print(" ", e["empresa"], "|", e["estado"], "|", e["periodo"]["rotulo"], "ate", e["periodo"]["prazo"], "|", "; ".join(f["texto"] for f in e["faltas"]),
               "| faturas no pacote:", e["faturas"]["validadas"] + e["faturas"]["entregues"])
     print("  prazo", r["prazo"], "dias", r["dias_para_prazo"])
     from services import movimentos_db

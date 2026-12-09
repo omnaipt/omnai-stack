@@ -72,6 +72,11 @@ def mes_extenso(mes: str) -> str:
     return "%s de %s" % (MESES[int(mes[5:7]) - 1], mes[:4])
 
 
+def _de(rotulo: str) -> str:
+    """'de novembro de 2026' / 'do 4.º trimestre de 2026'."""
+    return ("do " if rotulo[:1].isdigit() else "de ") + rotulo
+
+
 def _eur(v: Any) -> str:
     return ("%.2f" % float(v)).replace(".", ",")
 
@@ -131,19 +136,21 @@ async def recolher(conn, empresa: str, mes: str) -> dict:
 
     await c._garantir(conn)
     await _garantir(conn)
-    de, ate = c.limites(mes)
+    per = c.periodo(empresa, mes)
+    de, ate = per["de"], per["ate"]
     fats = [dict(r) for r in await conn.fetch(
         """SELECT id, fornecedor, data_fatura, valor, moeda, referencia, ficheiro
-             FROM faturas WHERE empresa=$1 AND mes=$2 AND estado='validada' AND aviso IS NULL
-            ORDER BY data_fatura NULLS LAST, fornecedor""", empresa, de)]
+             FROM faturas WHERE empresa=$1 AND mes BETWEEN $2 AND $3 AND estado='validada' AND aviso IS NULL
+            ORDER BY data_fatura NULLS LAST, fornecedor""", empresa, de, ate)]
     ja = [dict(r) for r in await conn.fetch(
         "SELECT para, enviado_em, faturas, anexos FROM contab_envios WHERE empresa=$1 AND mes=$2 ORDER BY enviado_em",
-        empresa, mes)]
+        empresa, per["chave"])]
     ja_nomes = {n for e in ja for n in json.loads(e["anexos"])}
     exts = [dict(r) for r in await conn.fetch(
-        "SELECT banco, ficheiro, nome_original, n_linhas FROM extratos_bancarios WHERE empresa=$1 AND mes=$2 ORDER BY criado_em",
-        empresa, mes)]
-    movs = await movimentos_db.listar(mes=mes, empresa=empresa, limit=3000)
+        """SELECT DISTINCT ON (ficheiro) banco, ficheiro, nome_original, n_linhas FROM extratos_bancarios
+            WHERE empresa=$1 AND (mes = ANY($2::text[]) OR (periodo_de <= $4 AND periodo_ate >= $3))
+            ORDER BY ficheiro, n_linhas DESC""", empresa, per["meses"], de, ate)]
+    movs = await movimentos_db.listar(desde=de, ate=ate, empresa=empresa, limit=5000)
     sem = [m for m in movs if m["categoria"] == "despesa" and m["match_estado"] in ("sem_fatura", "por_casar")]
     disp = [m for m in movs if m["categoria"] == "despesa" and m["match_estado"] in ("nao_precisa", "ignorado")]
     retrato = await c.retrato(conn, empresa, mes)
@@ -164,13 +171,13 @@ async def recolher(conn, empresa: str, mes: str) -> dict:
         if nome not in ja_nomes:                      # um extrato ja enviado nao vai outra vez
             junta(c.FATURAS_ROOT / x["ficheiro"], nome, "extrato")
     em_falta = [f for f in fats if Path(f["ficheiro"]).name not in vistos]
-    return {"empresa": empresa, "mes": mes, "faturas": fats, "extratos": exts, "movimentos": movs,
+    return {"empresa": empresa, "mes": per["chave"], "rotulo": per["rotulo"], "periodo": per, "faturas": fats, "extratos": exts, "movimentos": movs,
             "sem_fatura": sem, "dispensadas": disp, "anexos": anexos, "envios": ja,
             "complemento": bool(ja), "faltas": retrato["faltas"], "ficheiros_em_falta": em_falta}
 
 
 def resumo_texto(d: dict) -> str:
-    L = ["DOCUMENTACAO %s | %s" % (d["empresa"].upper(), mes_extenso(d["mes"])),
+    L = ["DOCUMENTACAO %s | %s" % (d["empresa"].upper(), d["rotulo"]),
          "Enviado pela app de gestao em %s." % date.today().isoformat(), ""]
     L.append("1. FATURAS DE DESPESA EM ANEXO (%d)" % len(d["faturas"]))
     tot: dict[str, float] = {}
@@ -185,7 +192,7 @@ def resumo_texto(d: dict) -> str:
     for x in d["extratos"]:
         L.append("   %s  (%s)" % (x["banco"], x["nome_original"] or Path(x["ficheiro"]).name))
     if d["movimentos"]:
-        L.append("   movimentos_%s.csv: %d movimentos do mes, com categoria e fatura associada" % (d["mes"], len(d["movimentos"])))
+        L.append("   movimentos_%s.csv: %d movimentos do periodo, com categoria e fatura associada" % (d["mes"], len(d["movimentos"])))
     L.append("")
     if d["sem_fatura"]:
         L.append("3. DESPESAS AINDA SEM FATURA (%d) - seguem em complemento" % len(d["sem_fatura"]))
@@ -204,7 +211,7 @@ def resumo_texto(d: dict) -> str:
 
 
 def assunto_por_omissao(d: dict) -> str:
-    return "%s | Documentação de %s%s" % (d["empresa"], mes_extenso(d["mes"]),
+    return "%s | Documentação %s%s" % (d["empresa"], _de(d["rotulo"]),
                                            " (complemento)" if d["complemento"] else "")
 
 
@@ -213,16 +220,16 @@ def corpo_por_omissao(d: dict) -> str:
     nx = len([a for a in d["anexos"] if a["tipo"] == "extrato"])
     L = ["Boa tarde,", ""]
     if d["complemento"]:
-        L.append("Segue em anexo um complemento à documentação de %s da %s:" % (mes_extenso(d["mes"]), d["empresa"]))
+        L.append("Segue em anexo um complemento à documentação %s da %s:" % (_de(d["rotulo"]), d["empresa"]))
     else:
-        L.append("Segue em anexo a documentação de %s da %s:" % (mes_extenso(d["mes"]), d["empresa"]))
+        L.append("Segue em anexo a documentação %s da %s:" % (_de(d["rotulo"]), d["empresa"]))
     L.append("")
     if n:
         L.append("- %d fatura%s de despesa" % (n, "" if n == 1 else "s"))
     if nx:
         L.append("- %d extrato%s bancário%s" % (nx, "" if nx == 1 else "s", "" if nx == 1 else "s"))
     if d["movimentos"]:
-        L.append("- lista dos movimentos do mês em CSV, com a fatura associada a cada despesa")
+        L.append("- lista dos movimentos do período em CSV, com a fatura associada a cada despesa")
     L.append("- resumo.txt com a lista completa")
     if d["sem_fatura"]:
         k = len(d["sem_fatura"])
@@ -326,7 +333,7 @@ async def api_envio(empresa: str, mes: str):
              [{"nome": n, "bytes": len(b), "tipo": "gerado"} for n, b, _ in gerados]
     total = sum(a["bytes"] for a in anexos)
     return JSONResponse(c._j({
-        "empresa": empresa, "mes": mes, "para": dest["para"], "de": dest["de"] or REMETENTE.get(empresa, ""), "contas": contas_envio(),
+        "empresa": empresa, "mes": mes, "periodo": d["mes"], "rotulo": d["rotulo"], "para": dest["para"], "de": dest["de"] or REMETENTE.get(empresa, ""), "contas": contas_envio(),
         "assunto": assunto_por_omissao(d), "corpo": corpo_por_omissao(d), "anexos": anexos,
         "total_bytes": total, "cabe": total <= MAX_ANEXOS, "faturas": len(d["faturas"]),
         "complemento": d["complemento"], "faltas": d["faltas"],
@@ -384,7 +391,7 @@ async def api_enviar(request: Request, empresa: str, mes: str):
             await conn.execute(
                 """INSERT INTO contab_envios (empresa, mes, para, de, assunto, anexos, faturas, message_id)
                    VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8)""",
-                empresa, mes, ", ".join(para), de, assunto, json.dumps([n for n, _, _ in ficheiros]),
+                empresa, d["mes"], ", ".join(para), de, assunto, json.dumps([n for n, _, _ in ficheiros]),
                 len(ids), (r or {}).get("id"))
             await conn.execute(
                 """INSERT INTO contab_destinos (empresa, para, de) VALUES ($1,$2,$3)

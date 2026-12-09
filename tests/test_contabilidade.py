@@ -342,6 +342,10 @@ def cliente(monkeypatch):
         monkeypatch.setattr(m, "POSTGRES_DSN", DSN, raising=False)
         monkeypatch.setattr(m, "_pool", None, raising=False)
     monkeypatch.setattr(c, "_tabelas_ok", False)
+    # Por omissao os testes correm com tudo mensal e num dia fixo; os testes de
+    # trimestre repoem a periodicidade verdadeira.
+    monkeypatch.setattr(c, "PERIODICIDADE", {})
+    monkeypatch.setattr(c, "_hoje", lambda: date(2026, 12, 9))
 
     caixa = {}
 
@@ -763,3 +767,83 @@ def test_pessoal_e_registo_sem_fecho_nem_envio(cliente, monkeypatch):
     assert r["trimestre"] == 4 and r["faturas"] == 1
     assert cartoes[0]["titulo"] == "Validar e-fatura do 4.º trimestre de 2026 (pessoal)"
     assert cartoes[0]["empresa"] == "Pessoal" and cartoes[0]["chave_parts"] == ("2026", "T4") and "1 fatura pessoal" in cartoes[0]["detalhe"]
+
+
+# ------------------------------------------------------- periodos (mensal / trimestral)
+
+def test_periodo():
+    import contabilidade_api as c
+    h = date(2026, 12, 9)
+    assert c.PERIODICIDADE == {"OMNAI": "mensal", "Sopato": "trimestral", "ENI": "trimestral"}
+    o = c.periodo("OMNAI", "2026-11", h)
+    assert (o["chave"], o["rotulo"], o["prazo"], o["a_decorrer"], o["dias_para_prazo"]) == (
+        "2026-11", "novembro de 2026", date(2026, 12, 10), False, 1)
+    s = c.periodo("Sopato", "2026-11", h)
+    assert s["chave"] == "2026-T4" and s["rotulo"] == "4.º trimestre de 2026"
+    assert s["meses"] == ["2026-10", "2026-11", "2026-12"] and s["meses_fechados"] == ["2026-10", "2026-11"]
+    assert (s["de"], s["ate"], s["prazo"], s["a_decorrer"]) == (date(2026, 10, 1), date(2026, 12, 31), date(2027, 1, 10), True)
+    t3 = c.periodo("ENI", "2026-08", h)
+    assert (t3["chave"], t3["prazo"], t3["a_decorrer"], t3["meses_fechados"]) == (
+        "2026-T3", date(2026, 10, 10), False, ["2026-07", "2026-08", "2026-09"])
+    assert c.periodo("Sopato", "2026-12", date(2027, 1, 5))["dias_para_prazo"] == 5
+
+
+@precisa_bd
+def test_sopato_trimestral(cliente, monkeypatch):
+    import email
+    import contabilidade_api as c
+    import contabilidade_envio as e
+    monkeypatch.setattr(c, "PERIODICIDADE", {"OMNAI": "mensal", "Sopato": "trimestral", "ENI": "trimestral"})
+    _sql("DROP TABLE IF EXISTS contab_envios, contab_destinos")
+    monkeypatch.setattr(e, "_ok", False)
+    monkeypatch.setattr(e, "contas_gmail", lambda: ["sopato.cascais@gmail.com"])
+    monkeypatch.setattr(e, "contas_smtp", lambda: [])
+    enviados = []
+    monkeypatch.setattr(e, "enviar_gmail", lambda conta, bruto: enviados.append(
+        email.message_from_bytes(bruto, policy=email.policy.default)) or {"id": "m"})
+
+    cliente.post("/api/contab/extrato?empresa=Sopato&banco=CCAM%20Mafra&mes=2026-11&nome=nov.csv", content=CSV_DEB_CRED)
+    cliente.meta = {"supplier": "Hostinger International", "date": "2026-11-05", "amount": 120.0, "currency": "EUR"}
+    cliente.post("/api/contab/fatura?empresa=Sopato&nome=h.pdf", content=_pdf(FATURA_TXT + ["nov"]))
+    cliente.meta = {"supplier": "Aguas de Cascais", "date": "2026-10-12", "amount": 38.4, "currency": "EUR"}
+    cliente.post("/api/contab/fatura?empresa=Sopato&nome=a.pdf", content=_pdf(FATURA_TXT + ["out"]))
+
+    def sopato(mes="2026-11"):
+        return next(x for x in cliente.get("/api/contab/painel?mes=%s" % mes).json()["empresas"] if x["empresa"] == "Sopato")
+
+    # 9 de dezembro: o trimestre ainda decorre; contam as duas faturas (outubro e novembro).
+    s = sopato()
+    assert s["estado"] == "em_curso" and s["periodo"]["chave"] == "2026-T4" and s["periodo"]["prazo"] == "2027-01-10"
+    assert s["faturas"]["validadas"] == 2
+    assert [f["texto"] for f in s["faltas"]] == ["1 despesa sem fatura", "extrato CCAM Mafra de outubro"]
+    assert sopato("2026-10")["faturas"]["validadas"] == 2          # qualquer mes do trimestre mostra o mesmo periodo
+    d = cliente.get("/api/contab/detalhe?empresa=Sopato&mes=2026-12").json()
+    assert [f["fornecedor"] for f in d["lista_faturas"]] == ["Aguas de Cascais", "Hostinger International"]
+    # A OMNAI continua mensal e novembro ja fechou.
+    o = next(x for x in cliente.get("/api/contab/painel?mes=2026-11").json()["empresas"] if x["empresa"] == "OMNAI")
+    assert o["periodo"]["chave"] == "2026-11" and o["estado"] == "sem_dados" and o["periodo"]["dias_para_prazo"] == 1
+
+    # Um extrato do trimestre inteiro cobre os meses que faltavam.
+    tri = CSV_DEB_CRED.replace(b"Saldo final", "02-12-2026;02-12-2026;COMPRA AKI;10,00;;2.006,39\r\nSaldo final".encode("cp1252"))
+    r = cliente.post("/api/contab/extrato?empresa=Sopato&banco=CCAM%20Mafra&mes=2026-10&meses=2026-10,2026-11,2026-12&nome=t4.csv",
+                     content=tri).json()
+    assert r["novas"] == 1
+    assert [f["tipo"] for f in sopato()["faltas"]] == ["sem_fatura"]
+
+    # 5 de janeiro: o trimestre fechou; passa a "em falta" e exige dezembro (ja coberto pelo extrato trimestral).
+    monkeypatch.setattr(c, "_hoje", lambda: date(2027, 1, 5))
+    s = sopato()
+    assert s["estado"] == "em_falta" and s["periodo"]["dias_para_prazo"] == 5 and [f["tipo"] for f in s["faltas"]] == ["sem_fatura"]
+
+    # Envio: um so email com o trimestre.
+    v = cliente.get("/api/contab/envio?empresa=Sopato&mes=2026-11").json()
+    assert v["rotulo"] == "4.º trimestre de 2026" and v["assunto"] == "Sopato | Documentação do 4.º trimestre de 2026"
+    assert v["faturas"] == 2 and [a["tipo"] for a in v["anexos"]] == ["fatura", "fatura", "extrato", "extrato", "gerado", "gerado"]
+    assert "documentação do 4.º trimestre de 2026 da Sopato" in v["corpo"]
+    r = cliente.post("/api/contab/enviar?empresa=Sopato&mes=2026-12",
+                     json={"para": "c@gab.pt", "de": "sopato.cascais@gmail.com", "assunto": v["assunto"], "corpo": v["corpo"]}).json()
+    assert r["ok"] and r["faturas"] == 2 and len(enviados) == 1
+    assert "resumo_Sopato_2026-T4.txt" in [x.get_filename() for x in enviados[0].iter_attachments()]
+    assert _sql("SELECT mes FROM contab_envios")[0][0] == "2026-T4"
+    assert _sql("SELECT count(*) FROM faturas WHERE estado='entregue'")[0][0] == 2
+    assert cliente.get("/api/contab/envio?empresa=Sopato&mes=2026-10").json()["nada_novo"] is True

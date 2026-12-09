@@ -51,6 +51,11 @@ EMPRESAS_PACOTE = ("OMNAI", "Sopato", "ENI", "Pessoal")
 # 09-12-2026 (David): o Pessoal nao tem contabilidade nem fecho mensal; e registo
 # interno. Nao conta para o prazo, nao tem "faltas" de extrato nem envio.
 SEM_FECHO = ("Pessoal",)
+# 09-12-2026 (David): a Sopato e a ENI entregam a contabilidade por trimestre; a OMNAI
+# continua mensal. O prazo e o dia 10 do mes a seguir ao fim do periodo.
+PERIODICIDADE = {"OMNAI": "mensal", "Sopato": "trimestral", "ENI": "trimestral"}
+MESES_PT = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto",
+            "setembro", "outubro", "novembro", "dezembro"]
 DIA_PRAZO = 10
 MAX_FATURA = 20 * 1024 * 1024
 RE_MES = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
@@ -92,6 +97,29 @@ def prazo(mes: str) -> date:
     a, m = int(mes[:4]), int(mes[5:7])
     a, m = (a + 1, 1) if m == 12 else (a, m + 1)
     return date(a, m, DIA_PRAZO)
+
+
+def _hoje() -> date:
+    return date.today()
+
+
+def periodo(empresa: str, mes: str, hoje: date | None = None) -> dict:
+    """O periodo de entrega a que o mes pertence, para esta entidade: o proprio mes ou o
+    trimestre. Tudo o que e contagem, falta, prazo e envio passa por aqui."""
+    hoje = hoje or _hoje()
+    a, m = int(mes[:4]), int(mes[5:7])
+    tipo = PERIODICIDADE.get(empresa, "mensal")
+    if tipo == "trimestral":
+        t = (m - 1) // 3 + 1
+        meses = ["%04d-%02d" % (a, 3 * (t - 1) + k) for k in (1, 2, 3)]
+        chave, rotulo = "%04d-T%d" % (a, t), "%d.º trimestre de %d" % (t, a)
+    else:
+        meses, chave, rotulo = [mes], mes, "%s de %d" % (MESES_PT[m - 1], a)
+    de, ate = limites(meses[0])[0], limites(meses[-1])[1]
+    pz = prazo(meses[-1])
+    return {"tipo": tipo, "chave": chave, "rotulo": rotulo, "meses": meses, "de": de, "ate": ate,
+            "prazo": pz, "dias_para_prazo": (pz - hoje).days, "a_decorrer": ate >= hoje,
+            "meses_fechados": [x for x in meses if limites(x)[1] < hoje]}
 
 
 def bancos_config() -> dict[str, list[dict]]:
@@ -158,10 +186,12 @@ def avaliar(e: dict) -> dict:
                        "texto": "%d despesa%s sem fatura" % (mv["sem_fatura"], "s" if mv["sem_fatura"] != 1 else "")})
     for b in e["bancos"]:
         if not b["ficheiro"]:
-            faltas.append({"tipo": "extrato", "banco": b["banco"],
-                           "texto": ("PDF do extrato %s" if b["por_api"] else "extrato %s") % b["banco"]})
+            quais = b.get("meses_em_falta") or []
+            de_quando = (" de " + ", ".join(MESES_PT[int(x[5:7]) - 1] for x in quais)) if len(e.get("periodo", {}).get("meses", [])) > 1 and quais else ""
+            faltas.append({"tipo": "extrato", "banco": b["banco"], "meses": quais,
+                           "texto": ("PDF do extrato %s%s" if b["por_api"] else "extrato %s%s") % (b["banco"], de_quando)})
     tem_algo = bool(f["validadas"] or f["entregues"] or f["por_validar"] or mv["total"]
-                    or any(b["ficheiro"] for b in e["bancos"]))
+                    or any(b.get("tem_ficheiro", b["ficheiro"]) for b in e["bancos"]))
     # Sem nenhum movimento bancario nao se sabe o que falta: nao e "pronto".
     cego = not mv["total"]
     if not tem_algo:
@@ -172,11 +202,15 @@ def avaliar(e: dict) -> dict:
         estado = "em_falta"
     else:
         estado = "pronto"
+    # Periodo ainda a decorrer: o que falta e trabalho em curso, nao atraso.
+    if e.get("periodo", {}).get("a_decorrer") and estado in ("em_falta", "sem_dados", "pronto"):
+        estado = "em_curso"
     return {"estado": estado, "faltas": faltas, "cego": cego}
 
 
 async def retrato(conn, empresa: str, mes: str) -> dict:
-    de, ate = limites(mes)
+    per = periodo(empresa, mes)
+    de, ate = per["de"], per["ate"]
     f = await conn.fetchrow(
         """SELECT count(*) FILTER (WHERE estado='por_validar'
                                      AND (aviso IS NULL OR aviso LIKE 'parece recibo%')) AS por_validar,
@@ -187,7 +221,7 @@ async def retrato(conn, empresa: str, mes: str) -> dict:
                   count(*) FILTER (WHERE estado='ignorada') AS ignoradas,
                   COALESCE(sum(valor) FILTER (WHERE moeda='EUR' AND estado IN ('validada','entregue')), 0) AS eur,
                   COALESCE(sum(valor) FILTER (WHERE moeda='USD' AND estado IN ('validada','entregue')), 0) AS usd
-             FROM faturas WHERE empresa = $1 AND mes = $2""", empresa, de)
+             FROM faturas WHERE empresa = $1 AND mes BETWEEN $2 AND $3""", empresa, de, ate)
     m = await conn.fetchrow(
         """SELECT count(*) AS total,
                   count(*) FILTER (WHERE categoria='despesa') AS despesas,
@@ -201,12 +235,23 @@ async def retrato(conn, empresa: str, mes: str) -> dict:
         """SELECT fonte, conta_nome, count(*) AS n, min(data) AS de, max(data) AS ate
              FROM movimentos_bancarios WHERE empresa = $1 AND data BETWEEN $2 AND $3
             GROUP BY 1, 2""", empresa, de, ate)
+    # Extratos do periodo: os declarados para um dos seus meses e os que, pelas datas
+    # dos movimentos lidos, o atravessam (um extrato trimestral carregado de uma vez).
     ext = await conn.fetch(
-        """SELECT id, banco, nome_original, formato, lido_por, n_linhas, n_novas, saldos_batem,
+        """SELECT id, banco, mes, nome_original, formato, lido_por, n_linhas, n_novas, saldos_batem,
                   periodo_de, periodo_ate, nota, criado_em
-             FROM extratos_bancarios WHERE empresa = $1 AND mes = $2 ORDER BY criado_em""", empresa, mes)
+             FROM extratos_bancarios
+            WHERE empresa = $1 AND (mes = ANY($2::text[]) OR (periodo_de <= $4 AND periodo_ate >= $3))
+            ORDER BY criado_em""", empresa, per["meses"], de, ate)
     ext = [dict(x) for x in ext]
     tem_revolut = any(x["fonte"] == "revolut" for x in fontes)
+
+    def cobre(x: dict, mm: str) -> bool:
+        if x["mes"] == mm:
+            return True
+        a, b = limites(mm)
+        return bool(x["periodo_de"] and x["periodo_ate"] and x["periodo_de"] <= b and x["periodo_ate"] >= a)
+
     bancos = []
     esperados = [b.get("banco") for b in bancos_config().get(empresa, []) if b.get("banco")]
     for nome in esperados + sorted({x["banco"] for x in ext} - set(esperados)):
@@ -215,10 +260,13 @@ async def retrato(conn, empresa: str, mes: str) -> dict:
         n_mov = sum(x["n"] for x in fontes
                     if (x["fonte"] == "revolut" and _e_revolut(nome))
                     or (x["fonte"] == "extrato" and x["conta_nome"] == nome))
-        bancos.append({"banco": nome, "por_api": por_api, "ficheiro": bool(meus),
+        # So se exige o extrato de meses que ja acabaram.
+        em_falta = [mm for mm in per["meses_fechados"] if not any(cobre(x, mm) for x in meus)]
+        bancos.append({"banco": nome, "por_api": por_api, "ficheiro": not em_falta,
+                       "tem_ficheiro": bool(meus), "meses_em_falta": em_falta,
                        "movimentos": n_mov, "lido": por_api or any(x["n_linhas"] for x in meus),
                        "extratos": meus})
-    e = {"empresa": empresa, "mes": mes, "registo": empresa in SEM_FECHO,
+    e = {"empresa": empresa, "mes": mes, "registo": empresa in SEM_FECHO, "periodo": per,
          "faturas": {k: (float(v) if isinstance(v, Decimal) else int(v)) for k, v in dict(f).items()},
          "movimentos": {k: (float(v) if isinstance(v, Decimal) else int(v)) for k, v in dict(m).items()},
          "bancos": bancos}
@@ -246,7 +294,7 @@ async def api_painel(mes: str | None = None):
                 ORDER BY 1 DESC""")
     lista = sorted({r["m"] for r in meses} | {mes, mes_anterior(), date.today().strftime("%Y-%m")}, reverse=True)
     p = prazo(mes)
-    return JSONResponse(_j({"mes": mes, "meses": lista[:12], "prazo": p, "dias_para_prazo": (p - date.today()).days,
+    return JSONResponse(_j({"mes": mes, "meses": lista[:12], "prazo": p, "dias_para_prazo": (p - _hoje()).days,
                             "empresas": empresas, "empresas_upload": list(EMPRESAS_PACOTE),
                             "bancos": {k: [b.get("banco") for b in v] for k, v in bancos_config().items()}}))
 
@@ -255,7 +303,8 @@ async def api_painel(mes: str | None = None):
 async def api_detalhe(empresa: str, mes: str):
     if not RE_MES.match(mes) or empresa not in EMPRESAS_PACOTE:
         return _erro("empresa ou mes invalido")
-    de, ate = limites(mes)
+    per = periodo(empresa, mes)
+    de, ate = per["de"], per["ate"]
     pool = await _pool()
     async with pool.acquire() as conn:
         await _garantir(conn)
@@ -265,8 +314,8 @@ async def api_detalhe(empresa: str, mes: str):
                       f.aviso, f.motivo,
                       EXISTS (SELECT 1 FROM movimentos_bancarios m WHERE m.fatura_id = f.id) AS paga
                  FROM faturas f
-                WHERE f.empresa = $1 AND f.mes = $2 AND f.estado <> 'ignorada'
-                ORDER BY f.data_fatura NULLS LAST, f.fornecedor""", empresa, de)
+                WHERE f.empresa = $1 AND f.mes BETWEEN $2 AND $3 AND f.estado <> 'ignorada'
+                ORDER BY f.data_fatura NULLS LAST, f.fornecedor""", empresa, de, ate)
         movs = await conn.fetch(
             """SELECT id, data, valor, moeda, valor_orig, moeda_orig, descricao, contraparte, conta_nome,
                       fonte, match_estado, nota
@@ -283,7 +332,7 @@ async def api_detalhe(empresa: str, mes: str):
     r["lista_faturas"] = [dict(x) for x in fats]
     r["sem_fatura"] = [dict(x) for x in movs]
     r["dispensadas"] = [dict(x) for x in disp]
-    r["prazo"] = prazo(mes)
+    r["prazo"] = per["prazo"]
     return JSONResponse(_j(r))
 
 
@@ -607,10 +656,16 @@ async def api_fatura_dados(fatura_id: str, request: Request):
 # ---------------------------------------------------------------- extrato
 
 @router.post("/api/contab/extrato")
-async def api_extrato(request: Request, empresa: str, banco: str, mes: str, nome: str = "extrato"):
+async def api_extrato(request: Request, empresa: str, banco: str, mes: str, nome: str = "extrato",
+                      meses: str | None = None):
+    """`meses` (AAAA-MM separados por virgula) serve o extrato que cobre varios meses, como
+    o trimestral: fica registado em cada um, lido uma so vez."""
     banco = re.sub(r"\s+", " ", banco or "").strip()[:60]
     if empresa not in EMPRESAS_PACOTE or not banco or not RE_MES.match(mes):
         return _erro("empresa, banco ou mes invalido")
+    outros = [x.strip() for x in (meses or "").split(",") if x.strip() and x.strip() != mes]
+    if len(outros) > 11 or not all(RE_MES.match(x) for x in outros):
+        return _erro("lista de meses invalida")
     dados = await _corpo(request, extratos.MAX_BYTES)
     if dados is None:
         return _erro("ficheiro vazio ou acima de 25 MB", 413)
@@ -647,6 +702,14 @@ async def api_extrato(request: Request, empresa: str, banco: str, mes: str, nome
                 len(linhas), leitura["saldos_batem"], leitura["erro"])
             novas = await extratos.inscrever_linhas(conn, linhas, empresa, banco, str(eid)) if linhas else 0
             await conn.execute("UPDATE extratos_bancarios SET n_novas=$2 WHERE id=$1", eid, novas)
+            for outro in outros:
+                await conn.execute(
+                    """INSERT INTO extratos_bancarios (empresa, banco, mes, periodo_de, periodo_ate, ficheiro,
+                              nome_original, sha256, formato, lido_por, n_linhas, saldos_batem, nota)
+                       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,0,$11,$12)
+                       ON CONFLICT (empresa, banco, mes, sha256) DO NOTHING""",
+                    empresa, banco, outro, de, ate, rel, nome[:200], sha, leitura["formato"], leitura["lido_por"],
+                    leitura["saldos_batem"], "mesmo ficheiro do extrato de %s" % mes)
 
     rec = None
     if novas:
@@ -718,8 +781,8 @@ async def api_entregar(empresa: str, mes: str):
     async with pool.acquire() as conn:
         r = await conn.execute(
             """UPDATE faturas SET estado='entregue', entregue_em=now(), actualizado_em=now()
-                WHERE empresa=$1 AND mes=$2 AND estado='validada' AND aviso IS NULL""",
-            empresa, limites(mes)[0])
+                WHERE empresa=$1 AND mes BETWEEN $2 AND $3 AND estado='validada' AND aviso IS NULL""",
+            empresa, periodo(empresa, mes)["de"], periodo(empresa, mes)["ate"])
     return JSONResponse({"ok": True, "entregues": int(r.rsplit(" ", 1)[-1])})
 
 

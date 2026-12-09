@@ -92,13 +92,16 @@ nav b{display:block;font-size:17px;line-height:1.2}
 .e{background:var(--card);border:1px solid var(--li);border-radius:13px;margin-bottom:11px;overflow:hidden}
 .e.em_falta{border-left:4px solid var(--av)}
 .e.pronto{border-left:4px solid var(--ok)}
+.e.em_curso{border-left:4px solid var(--ac)}
 .e.entregue{border-left:4px solid var(--ok);opacity:.82}
 .e.sem_dados,.e.registo{border-left:4px solid var(--li)}
 .et{display:flex;align-items:center;gap:9px;padding:13px 13px 4px;cursor:pointer}
 .et h2{margin:0;font-size:17px;font-weight:650;flex:1}
 .selo{font-size:11px;font-weight:700;border-radius:99px;padding:2px 9px;border:1px solid currentColor;white-space:nowrap}
-.selo.em_falta{color:var(--av)} .selo.pronto,.selo.entregue{color:var(--ok)} .selo.sem_dados,.selo.registo{color:var(--tx2)}
+.selo.em_falta{color:var(--av)} .selo.em_curso{color:var(--ac)} .selo.pronto,.selo.entregue{color:var(--ok)} .selo.sem_dados,.selo.registo{color:var(--tx2)}
 .en{padding:0 13px;color:var(--tx2);font-size:13px}
+.en.per{color:var(--tx);font-weight:600;padding-bottom:2px}
+.en.per small{color:var(--tx2);font-weight:400}
 .fl{list-style:none;margin:8px 0 0;padding:0 13px}
 .fl li{font-size:14px;padding:5px 0 5px 18px;position:relative}
 .fl li::before{content:"";position:absolute;left:2px;top:12px;width:7px;height:7px;border-radius:50%;background:var(--av)}
@@ -191,7 +194,7 @@ button.cheio{background:var(--ac);border-color:var(--ac);color:#fff}
 const esc = s => (s==null?"":String(s)).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const MESES = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
 const ABREV = ["Jan","Fev","Mar","Abr","Mai","Jun","Jul","Ago","Set","Out","Nov","Dez"];
-const SELO = {em_falta:"Em falta", pronto:"Pronto", entregue:"Entregue", sem_dados:"Sem dados", registo:"Registo"};
+const SELO = {em_falta:"Em falta", pronto:"Pronto", entregue:"Entregue", sem_dados:"Sem dados", registo:"Registo", em_curso:"Em curso"};
 let painel = null, mes = new URLSearchParams(location.search).get("mes"), aberta = null;
 let alvo = null;   // para onde vai o proximo ficheiro escolhido
 
@@ -201,6 +204,9 @@ const mesCurto = s => ABREV[+s.slice(5)-1] + " " + s.slice(0,4);
 const mesNome = s => MESES[+s.slice(5)-1];
 const dia = s => s ? s.slice(8,10) + "/" + s.slice(5,7) : "";
 const plural = (n, um, varios) => n + " " + (n === 1 ? um : varios);
+const dataLonga = s => +s.slice(8,10) + " de " + MESES[+s.slice(5,7)-1];
+const quanto = d => d < 0 ? "passou há " + plural(-d, "dia", "dias") : d === 0 ? "é hoje" : d === 1 ? "falta 1 dia" : "faltam " + d + " dias";
+const nomesMeses = l => l.map(m => MESES[+m.slice(5)-1]).join(", ");
 
 function msg(titulo, texto, tipo, ms){
   const el = document.createElement("div");
@@ -235,15 +241,13 @@ function desenharFiltros(){
 
 function desenharPrazo(){
   const el = document.getElementById("prazo");
-  const d = painel.dias_para_prazo, p = painel.prazo;
-  const porFechar = painel.empresas.filter(e => e.estado === "em_falta" || e.estado === "sem_dados").length;
-  const quando = +p.slice(8,10) + " de " + MESES[+p.slice(5,7)-1];
-  let txt, cls = "";
-  if(!porFechar){ txt = "Fecho de " + mesNome(painel.mes) + ": tudo pronto ou entregue."; }
-  else if(d < 0){ txt = "Fecho de " + mesNome(painel.mes) + ": o prazo (" + quando + ") passou há " + plural(-d,"dia","dias") + "."; cls = "passou"; }
-  else if(d === 0){ txt = "Fecho de " + mesNome(painel.mes) + ": o prazo é hoje."; cls = "passou"; }
-  else { txt = "Fecho de " + mesNome(painel.mes) + ": " + (d === 1 ? "falta 1 dia" : "faltam " + d + " dias") + " (até " + quando + ")."; cls = d <= 3 ? "perto" : ""; }
-  el.className = "prazo " + cls; el.textContent = txt;
+  const abertas = painel.empresas.filter(e => e.estado === "em_falta" || e.estado === "sem_dados")
+                        .sort((a, b) => a.periodo.dias_para_prazo - b.periodo.dias_para_prazo);
+  if(!abertas.length){ el.className = "prazo"; el.textContent = "Nenhum período fechado por entregar."; return; }
+  const d = abertas[0].periodo.dias_para_prazo;
+  el.className = "prazo " + (d <= 0 ? "passou" : d <= 3 ? "perto" : "");
+  el.textContent = "Por entregar: " + abertas.map(e => e.empresa + ", " + e.periodo.rotulo + " (até " +
+    dataLonga(e.periodo.prazo) + ", " + quanto(e.periodo.dias_para_prazo) + ")").join("; ") + ".";
 }
 
 function cartao(e){
@@ -260,13 +264,16 @@ function cartao(e){
     linhas += '<li class="ok">' + plural(mv.despesas, "despesa", "despesas") + " do banco, todas tratadas</li>";
   if(e.registo)
     linhas += '<li class="neutro">registo interno <small>sem contabilidade nem fecho mensal; aviso trimestral para validar o e-fatura</small></li>';
-  else if(e.cego && e.estado !== "sem_dados")
+  else if(e.cego && e.estado !== "sem_dados" && (noPacote || f.por_validar))
     linhas += '<li class="neutro">sem movimentos do banco <small>não sei que despesas faltam documentar</small></li>';
-  if(e.estado === "sem_dados")
-    linhas = '<li class="neutro">nada carregado em ' + mesNome(e.mes) + " <small>nem faturas nem extratos</small></li>" + linhas;
+  if(e.estado === "sem_dados" || (e.estado === "em_curso" && !noPacote && !mv.total && !f.por_validar))
+    linhas = '<li class="neutro">nada carregado neste período <small>nem faturas nem extratos</small></li>' + linhas;
+  const per = e.registo ? "" : '<div class="en per">' + esc(e.periodo.rotulo) + ' <small>· entrega até ' +
+    esc(dataLonga(e.periodo.prazo)) + " (" + quanto(e.periodo.dias_para_prazo) + ")" +
+    (e.periodo.a_decorrer ? ", período ainda a decorrer" : "") + '</small></div>';
   el.innerHTML =
     '<div class="et"><h2>' + esc(e.empresa) + '</h2><span class="selo ' + e.estado + '">' + SELO[e.estado] + '</span></div>' +
-    '<div class="en">' + esc(resumo) + '</div>' +
+    per + '<div class="en">' + esc(resumo) + '</div>' +
     '<ul class="fl">' + linhas + '</ul>' +
     '<div class="eb">' +
       '<button class="pri" data-a="fatura">+ Fatura</button>' +
@@ -355,31 +362,33 @@ async function desenharDetalhe(el, empresa){
   titulo("Despesas sem fatura (" + d.sem_fatura.length + ")");
   if(d.sem_fatura.length) d.sem_fatura.forEach(m => el.appendChild(linhaMovimento(m, empresa)));
   else nada(d.movimentos.total ? "Todas as despesas do banco têm fatura ou foram dispensadas."
-                               : "Sem movimentos do banco neste mês. Carrega o extrato para saber o que falta.");
+                               : "Sem movimentos do banco neste período. Carrega o extrato para saber o que falta.");
 
   titulo((d.registo ? "Faturas registadas (" : "Faturas no pacote (") + d.lista_faturas.length + ")");
   if(d.lista_faturas.length) d.lista_faturas.forEach(f => el.appendChild(linhaFatura(f, empresa)));
-  else nada("Nenhuma fatura de " + mesNome(painel.mes) + " nesta empresa.");
+  else nada("Nenhuma fatura neste período.");
 
   titulo("Bancos");
   if(!d.bancos.length) nada("Nenhum banco configurado para esta empresa.");
   d.bancos.forEach(b => {
     const l = document.createElement("div");
     l.className = "l";
-    let estado;
-    if(d.registo && !b.ficheiro && !b.por_api) estado = "sem extrato neste mês (opcional)";
-    else if(b.por_api) estado = plural(b.movimentos, "movimento", "movimentos") + " pela ligação ao banco" +
-                           (b.ficheiro ? "; PDF carregado" : "; falta o PDF oficial");
-    else if(!b.ficheiro) estado = "extrato por carregar";
+    const faltam = b.meses_em_falta.length && d.periodo.meses.length > 1 ? " de " + nomesMeses(b.meses_em_falta) : "";
+    let estado, tag = b.ficheiro ? ["ok","ok"] : d.registo ? ["n","opcional"] : ["av","falta"];
+    if(b.por_api) estado = plural(b.movimentos, "movimento", "movimentos") + " pela ligação ao banco" +
+                           (b.meses_em_falta.length ? "; falta o PDF oficial" + faltam : b.tem_ficheiro ? "; PDF carregado" : "");
+    else if(!b.tem_ficheiro && b.ficheiro){ estado = "ainda nenhum mês fechado neste período"; tag = ["n","a decorrer"]; }
+    else if(!b.tem_ficheiro) estado = d.registo ? "sem extrato neste período (opcional)" : "extrato por carregar" + faltam;
     else {
-      const x = b.extratos[b.extratos.length - 1];
-      estado = x.n_linhas ? plural(b.movimentos, "movimento", "movimentos") + " neste mês" +
+      const x = b.extratos.find(y => y.n_linhas) || b.extratos[b.extratos.length - 1];
+      estado = (x.n_linhas ? plural(b.movimentos, "movimento", "movimentos") + " neste período" +
                  (x.lido_por === "ia" ? ", lidos por IA" : "") +
                  (x.saldos_batem === true ? ", saldos conferem" : x.saldos_batem === false ? ", SALDOS NÃO CONFEREM" : "")
-               : "ficheiro guardado, movimentos não lidos" + (x.nota ? " (" + x.nota + ")" : "");
+               : "ficheiro guardado, movimentos não lidos" + (x.nota ? " (" + x.nota + ")" : "")) +
+               (b.meses_em_falta.length ? "; falta " + (faltam ? nomesMeses(b.meses_em_falta) : "o deste mês") : "");
     }
     l.innerHTML = '<span class="q">' + esc(b.banco) + '<small>' + esc(estado) + '</small></span>' +
-      '<span class="tag ' + (b.ficheiro ? "ok" : d.registo ? "n" : "av") + '">' + (b.ficheiro ? "ok" : d.registo ? "opcional" : "falta") + '</span>';
+      '<span class="tag ' + tag[0] + '">' + tag[1] + '</span>';
     el.appendChild(l);
   });
 
@@ -424,10 +433,10 @@ async function folhaEnviar(empresa){
   try{ v = await pedir("/api/contab/envio?empresa=" + encodeURIComponent(empresa) + "&mes=" + painel.mes); }
   catch(e){ f.innerHTML = '<h2>Enviar à contabilidade</h2><p>Não consegui preparar: ' + esc(e.message) + '</p><div class="eb"><button id="evNao">Fechar</button></div>'; f.querySelector("#evNao").onclick = fecharFolha; return; }
   const contas = v.contas.map(c => '<option' + (c === v.de ? " selected" : "") + '>' + esc(c) + '</option>').join("");
-  const antes = v.envios.length ? '<p>Já enviado neste mês: ' + v.envios.map(e => esc(dia(e.enviado_em.slice(0,10)) + " para " + e.para)).join("; ") + '. Este envio leva só o que entrou depois.</p>' : "";
+  const antes = v.envios.length ? '<p>Já enviado neste período: ' + v.envios.map(e => esc(dia(e.enviado_em.slice(0,10)) + " para " + e.para)).join("; ") + '. Este envio leva só o que entrou depois.</p>' : "";
   f.innerHTML = '<h2>Enviar à contabilidade · ' + esc(empresa) + '</h2>' +
-    '<p>' + esc(MESES[+v.mes.slice(5)-1] + " " + v.mes.slice(0,4)) + (v.complemento ? " · complemento" : "") + '</p>' + antes +
-    (v.nada_novo ? '<div class="aviso">Não há nada novo para enviar: nenhuma fatura validada nem extrato por enviar neste mês.</div>' : "") +
+    '<p>' + esc(v.rotulo) + (v.complemento ? " · complemento" : "") + '</p>' + antes +
+    (v.nada_novo ? '<div class="aviso">Não há nada novo para enviar: nenhuma fatura validada nem extrato por enviar neste período.</div>' : "") +
     (!v.nada_novo && v.faltas.length ? '<div class="aviso">Ainda falta: ' + esc(v.faltas.map(x => x.texto).join("; ")) + '. Podes enviar assim e mandar o resto em complemento.</div>' : "") +
     (!v.cabe ? '<div class="aviso">Os anexos somam ' + tamanho(v.total_bytes) + ', acima do que o Gmail aceita.</div>' : "") +
     '<label>Para (vários separados por vírgula)</label><input id="evPara" type="text" inputmode="email" autocapitalize="off" value="' + esc(v.para) + '" placeholder="email da contabilidade">' +
@@ -465,8 +474,8 @@ function desenhar(){
   lista.innerHTML = "";
   painel.empresas.forEach(e => lista.appendChild(cartao(e)));
   const emFalta = painel.empresas.filter(e => e.estado === "em_falta" || e.estado === "sem_dados").length;
-  document.getElementById("sub").textContent = "Pacote de " + mesNome(painel.mes) + " " + painel.mes.slice(0,4) +
-    " · " + (emFalta ? plural(emFalta, "entidade por fechar", "entidades por fechar") : "tudo fechado");
+  document.getElementById("sub").textContent = mesNome(painel.mes) + " " + painel.mes.slice(0,4) +
+    " · " + (emFalta ? plural(emFalta, "entidade por entregar", "entidades por entregar") : "nada em atraso");
 }
 
 function abrir(empresa){ aberta = (aberta === empresa ? null : empresa); desenhar(); }
@@ -511,12 +520,14 @@ function folhaNaoPrecisa(m, empresa){
 function folhaExtrato(e){
   const conhecidos = (painel.bancos[e.empresa] || []);
   const opcoes = conhecidos.map(b => "<option>" + esc(b) + "</option>").join("") + '<option value="">Outro banco...</option>';
-  const meses = painel.meses.map(m => '<option value="' + m + '"' + (m === painel.mes ? " selected" : "") + ">" + mesCurto(m) + "</option>").join("");
+  const tri = e.periodo && e.periodo.meses.length > 1 ? e.periodo.meses : null;
+  const meses = (tri ? '<option value="T" selected>' + esc(e.periodo.rotulo) + " inteiro</option>" : "") +
+    painel.meses.map(m => '<option value="' + m + '"' + (!tri && m === painel.mes ? " selected" : "") + ">" + mesCurto(m) + "</option>").join("");
   const f = folha('<h2>Extrato · ' + esc(e.empresa) + '</h2>' +
     '<p>CSV e Excel (.xlsx) são lidos na hora. O PDF é lido por IA e conferido pelos saldos. O ficheiro original fica guardado para a contabilidade.</p>' +
     '<label>Banco</label><select id="exBanco">' + opcoes + '</select>' +
     '<input id="exOutro" placeholder="Nome do banco" style="display:none;margin-top:7px">' +
-    '<label>Mês do extrato</label><select id="exMes">' + meses + '</select>' +
+    '<label>Período do extrato</label><select id="exMes">' + meses + '</select>' +
     '<div class="eb"><button class="ok" id="exOk">Escolher ficheiro</button><button id="exNao">Cancelar</button></div>');
   const sel = f.querySelector("#exBanco"), outro = f.querySelector("#exOutro");
   const acerta = () => outro.style.display = sel.value ? "none" : "block";
@@ -525,7 +536,8 @@ function folhaExtrato(e){
   f.querySelector("#exOk").onclick = () => {
     const banco = (sel.value || outro.value).trim();
     if(!banco){ outro.focus(); return; }
-    alvo = {empresa: e.empresa, banco, mes: f.querySelector("#exMes").value};
+    const esc2 = f.querySelector("#exMes").value;
+    alvo = esc2 === "T" ? {empresa: e.empresa, banco, mes: tri[0], meses: tri.join(",")} : {empresa: e.empresa, banco, mes: esc2};
     document.getElementById("fExtrato").click();
   };
 }
@@ -636,12 +648,12 @@ document.getElementById("fLote").onchange = async ev => {
 document.getElementById("fExtrato").onchange = async ev => {
   const fic = ev.target.files[0]; ev.target.value = "";
   if(!alvo || !fic) return;
-  const {empresa, banco, mes: m} = alvo;
+  const {empresa, banco, mes: m, meses: varios} = alvo;
   fecharFolha();
   const espera = msg("A ler o extrato", fic.name + " (um PDF pode demorar um minuto)", "", 240000);
   try{
     const q = "/api/contab/extrato?empresa=" + encodeURIComponent(empresa) + "&banco=" + encodeURIComponent(banco) +
-              "&mes=" + m + "&nome=" + encodeURIComponent(fic.name);
+              "&mes=" + m + (varios ? "&meses=" + varios : "") + "&nome=" + encodeURIComponent(fic.name);
     const r = await pedir(q, {method:"POST", headers:{"Content-Type": fic.type || "application/octet-stream"}, body: fic});
     espera.remove();
     if(r.repetido) msg("Este ficheiro já tinha sido carregado", "Nada mudou.", "av");
@@ -650,7 +662,7 @@ document.getElementById("fExtrato").onchange = async ev => {
     else msg(plural(r.linhas, "movimento lido", "movimentos lidos") + " (" + r.novas + " novos)",
              (r.casadas ? plural(r.casadas, "despesa casada", "despesas casadas") + " com fatura. " : "") +
              (r.saldos_batem === true ? "Saldos conferem. " : r.saldos_batem === false ? "ATENÇÃO: os saldos não conferem, confirma o extrato. " : "") +
-             (r.fora_do_mes ? plural(r.fora_do_mes, "movimento é", "movimentos são") + " de outro mês. " : ""),
+             (r.fora_do_mes && !varios ? plural(r.fora_do_mes, "movimento é", "movimentos são") + " de outro mês. " : ""),
              r.saldos_batem === false ? "av" : "ok", 12000);
   }catch(e){ espera.remove(); msg("Não consegui carregar o extrato", e.message, "al", 12000); }
   recarregar(empresa);
