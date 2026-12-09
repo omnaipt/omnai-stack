@@ -534,8 +534,9 @@ async def api_fatura(request: Request, empresa: str = "auto", nome: str = "fatur
     drive_ok = None
     try:
         from services import drive
-        await asyncio.to_thread(drive.upload_bytes, p["pdf"], Path(rel).name, empresa, trimestre,
-                                "_recibos" if recibo else None)
+        # subpasta TEM de ir por nome: o 5.o argumento posicional e o mime_type.
+        await asyncio.to_thread(lambda: drive.upload_bytes(
+            p["pdf"], Path(rel).name, empresa, trimestre, subpasta="_recibos" if recibo else None))
         drive_ok = True
     except Exception as exc:
         drive_ok = False

@@ -705,3 +705,23 @@ def test_eni_sai_pelo_smtp_do_sapo(cliente, monkeypatch):
     r = cliente.post("/api/contab/enviar?empresa=ENI&mes=2026-11",
                      json={"para": "c@gab.pt, d@gab.pt", "de": v["de"], "assunto": v["assunto"], "corpo": v["corpo"]}).json()
     assert r["ok"] and usados == [("smtp", "david.sardinha@sapo.pt", ("c@gab.pt", "d@gab.pt"))]
+
+
+@precisa_bd
+def test_fatura_vai_para_o_drive_com_os_argumentos_certos(cliente, monkeypatch):
+    """Regressao de 09-12: a subpasta ia na posicao do mime_type e o Drive falhava sempre."""
+    import sys, types
+    chamadas = []
+
+    def upload_bytes(pdf_bytes, filename, company, quarter, mime_type="application/pdf", subpasta=None):
+        chamadas.append((filename, company, quarter, mime_type, subpasta))
+        return {"id": "x"}
+    falso = types.ModuleType("services.drive")
+    falso.upload_bytes = upload_bytes
+    monkeypatch.setitem(sys.modules, "services.drive", falso)
+    import services
+    monkeypatch.setattr(services, "drive", falso, raising=False)
+    cliente.meta = {"supplier": "Agro Loja", "date": "2026-11-11", "amount": 61.5, "currency": "EUR"}
+    r = cliente.post("/api/contab/fatura?empresa=ENI&nome=a.pdf&mes=2026-11", content=_pdf(FATURA_TXT + ["drive"])).json()
+    assert r["drive"] is True
+    assert chamadas == [(Path(r["fatura"]["ficheiro"]).name, "ENI", "2026-Q4", "application/pdf", None)]

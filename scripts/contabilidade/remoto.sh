@@ -25,6 +25,11 @@ grep -q contabilidade_api main.py || cat >> main.py <<'PY'
 from contabilidade_api import router as _contab_router  # noqa: E402
 app.include_router(_contab_router)
 PY
+# As fotografias precisam do Pillow. Estava no requirements.txt mas a imagem nunca foi
+# reconstruida: o pip feito a mao perdeu-se quando o container foi recriado.
+docker exec omnai_agents python -c "import PIL, pillow_heif" 2>/dev/null || {
+  echo "-- a instalar Pillow no container (faltava)"; docker exec omnai_agents pip install -q "pillow>=10.4" "pillow-heif>=0.18" 2>&1 | tail -2; }
+docker exec omnai_agents python -c "import PIL, pillow_heif; print('Pillow', PIL.__version__)" || { echo "ABORTADO: Pillow nao instalou"; exit 5; }
 docker exec omnai_agents python -c "
 import ast
 for f in ('main.py','contabilidade_api.py','contabilidade_envio.py','services/extratos.py','services/movimentos_db.py','services/faturas_db.py','services/faturas_index.py','workers/drive_sync.py'): ast.parse(open('/app/'+f).read())
@@ -63,5 +68,28 @@ import contabilidade_envio as e
 for emp in ("OMNAI", "Sopato", "ENI", "Pessoal"):
     print("   por omissao", emp, e.destino_por_omissao(emp))
 print("   contas de envio:", e.contas_envio())
+PY
+echo "-- copia no Drive das faturas carregadas hoje (o envio para o Drive falhava por erro meu):"
+docker exec -i omnai_agents python - <<'PY'
+import asyncio, os
+from pathlib import Path
+import asyncpg
+from services import drive
+async def main():
+    c = await asyncpg.connect(os.getenv("POSTGRES_DSN") or os.getenv("DATABASE_URL"))
+    linhas = await c.fetch("select empresa, periodo, ficheiro from faturas where motivo like 'carregada na app%' or motivo = 'recibo de pagamento, nao e a fatura' and criado_em > now() - interval '1 day'")
+    ok = falhou = 0
+    for r in linhas:
+        f = Path(os.getenv("FATURAS_DIR", "/faturas")) / r["ficheiro"]
+        if not f.is_file() or not r["periodo"]:
+            continue
+        try:
+            drive.upload_bytes(f.read_bytes(), f.name, r["empresa"], r["periodo"],
+                               subpasta="_recibos" if "/_recibos/" in r["ficheiro"] else None)
+            ok += 1
+        except Exception as exc:
+            falhou += 1; print("   falhou", f.name, type(exc).__name__, str(exc)[:100])
+    print("   no Drive:", ok, "| falharam:", falhou)
+asyncio.run(main())
 PY
 echo "PUBLICADO"
