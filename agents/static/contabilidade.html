@@ -403,7 +403,7 @@ function desenhar(){
   painel.empresas.forEach(e => lista.appendChild(cartao(e)));
   const emFalta = painel.empresas.filter(e => e.estado === "em_falta" || e.estado === "sem_dados").length;
   document.getElementById("sub").textContent = "Pacote de " + mesNome(painel.mes) + " " + painel.mes.slice(0,4) +
-    " · " + (emFalta ? plural(emFalta, "empresa por fechar", "empresas por fechar") : "tudo fechado");
+    " · " + (emFalta ? plural(emFalta, "entidade por fechar", "entidades por fechar") : "tudo fechado");
 }
 
 function abrir(empresa){ aberta = (aberta === empresa ? null : empresa); desenhar(); }

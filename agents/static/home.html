@@ -219,9 +219,26 @@ function desenhar(d){
     '</div>');
 
   if(d.em_fecho){
-    p.push('<div class="fecho"><b>Fecho contabilístico em curso</b> · dia ' + d.dia_do_mes +
-      ' de 10. Compilar, reconciliar e enviar às contabilidades.</div>');
+    p.push('<a class="fecho" href="/contabilidade" style="display:block;text-decoration:none;color:inherit">' +
+      '<b>Fecho contabilístico em curso</b> · dia ' + d.dia_do_mes +
+      ' de 10. Compilar, reconciliar e enviar às contabilidades.</a>');
   }
+  // 09-12-2026: entrada sempre visivel para os pacotes por entidade.
+  p.push('<a class="fecho" id="pacotes" href="/contabilidade" ' +
+    'style="display:block;text-decoration:none;color:inherit;border-color:var(--li)">' +
+    '<b style="color:var(--ac)">Pacotes contabilísticos &rsaquo;</b> ' +
+    '<span id="pacotesTxt">faturas, extratos e o que falta por entidade</span></a>');
+  fetch("/api/contab/painel").then(r => r.json()).then(c => {
+    const el = document.getElementById("pacotesTxt");
+    if(!el || !c.empresas) return;
+    const M = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
+    const abertas = c.empresas.filter(e => e.estado === "em_falta" || e.estado === "sem_dados").map(e => e.empresa);
+    const dd = c.dias_para_prazo;
+    el.textContent = M[+c.mes.slice(5) - 1] + ": " +
+      (abertas.length ? abertas.join(", ") + " por fechar" : "tudo fechado") +
+      (abertas.length ? " · " + (dd < 0 ? "prazo passou" : dd === 0 ? "prazo é hoje" : dd === 1 ? "falta 1 dia" : "faltam " + dd + " dias") : "");
+    if(abertas.length && dd <= 3) document.getElementById("pacotes").style.borderColor = "var(--av)";
+  }).catch(() => {});
 
   const b = d.briefing || {};
   if(b.resumo){
