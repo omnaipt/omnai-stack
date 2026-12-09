@@ -198,6 +198,10 @@ def avaliar(e: dict) -> dict:
         estado = "sem_dados"
     elif f["entregues"] and not f["validadas"] and not faltas:
         estado = "entregue"
+    elif e.get("enviado") and f["entregues"] and not (f["validadas"] or f["por_validar"] or f["com_aviso"]):
+        # 09-12-2026 (David): periodo enviado a contabilidade (pela app ou por fora) e sem
+        # faturas a espera fica entregue; as pontas soltas continuam na lista, sem alarme.
+        estado = "entregue"
     elif faltas:
         estado = "em_falta"
     else:
@@ -270,6 +274,11 @@ async def retrato(conn, empresa: str, mes: str) -> dict:
          "faturas": {k: (float(v) if isinstance(v, Decimal) else int(v)) for k, v in dict(f).items()},
          "movimentos": {k: (float(v) if isinstance(v, Decimal) else int(v)) for k, v in dict(m).items()},
          "bancos": bancos}
+    try:
+        e["enviado"] = bool(await conn.fetchval(
+            "SELECT count(*) FROM contab_envios WHERE empresa=$1 AND mes=$2", empresa, per["chave"]))
+    except Exception:
+        e["enviado"] = False                         # a tabela so existe depois do primeiro envio
     e.update(avaliar(e))
     return e
 
@@ -786,6 +795,20 @@ async def api_movimento_accao(mov_id: str, accao: str, nota: str | None = None, 
     return JSONResponse({"ok": True, "aplicado": r.endswith(" 1")})
 
 
+POR_FORA = "(por email, fora da app)"
+
+
+async def registar_envio_por_fora(conn, empresa: str, mes: str, n_faturas: int = 0) -> None:
+    """Fica registo de que o periodo foi entregue sem ser pela app; uma vez por periodo."""
+    import contabilidade_envio as env
+    await env._garantir(conn)
+    chave = periodo(empresa, mes)["chave"]
+    if not await conn.fetchval("SELECT count(*) FROM contab_envios WHERE empresa=$1 AND mes=$2", empresa, chave):
+        await conn.execute(
+            """INSERT INTO contab_envios (empresa, mes, para, de, assunto, anexos, faturas)
+               VALUES ($1,$2,$3,$3,'Marcado como entregue','[]'::jsonb,$4)""", empresa, chave, POR_FORA, n_faturas)
+
+
 @router.post("/api/contab/entregar")
 async def api_entregar(empresa: str, mes: str):
     """O pacote foi enviado a contabilidade: as validadas sem problema passam a entregues."""
@@ -799,6 +822,7 @@ async def api_entregar(empresa: str, mes: str):
             """UPDATE faturas SET estado='entregue', entregue_em=now(), actualizado_em=now()
                 WHERE empresa=$1 AND mes BETWEEN $2 AND $3 AND estado='validada' AND aviso IS NULL""",
             empresa, periodo(empresa, mes)["de"], periodo(empresa, mes)["ate"])
+        await registar_envio_por_fora(conn, empresa, mes, int(r.rsplit(" ", 1)[-1]))
     await _fechar_alertas_feitos(ja=True)
     return JSONResponse({"ok": True, "entregues": int(r.rsplit(" ", 1)[-1])})
 

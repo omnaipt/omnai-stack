@@ -89,12 +89,12 @@ def decidir_pacote(item: dict, ym: str | None, per: dict | None, retrato: dict |
         return None
     if per["tipo"] == "trimestral" and tipo in TIPOS_MENSAIS and ym != per["meses"][-1]:
         return "dismissed", "entrega trimestral: este mês não tem fecho"
+    if enviado and tipo in ("fecho_contabilistico", "deadline_contabilidade", "fecho_pacote"):
+        return "done", "%s enviado à contabilidade a %s" % (per["rotulo"], enviado)
     if retrato["estado"] == "entregue":
         return "done", "%s entregue à contabilidade" % per["rotulo"]
     # Enviado pela app mas ainda com pontas soltas (um extrato, uma despesa): os lembretes
     # de "abrir/fechar o ciclo" ja nao fazem sentido; os das pontas soltas continuam.
-    if enviado and tipo in ("fecho_contabilistico", "deadline_contabilidade", "fecho_pacote"):
-        return "done", "%s enviado à contabilidade a %s" % (per["rotulo"], enviado)
     if tipo == "deadline_contabilidade" and meta(item).get("ok") is True:
         return "done", "aviso informativo: estava tudo dentro do mínimo"
     if tipo == "fecho_sem_fatura" and not retrato["movimentos"]["sem_fatura"]:

@@ -1000,3 +1000,16 @@ def test_resposta_nos_enviados_do_sapo():
     assert a.enviados_que_respondem(env, de, assunto, quando) == "2026-10-29"
     assert a.enviados_que_respondem(env, "", assunto, quando) is None
     assert a.enviados_que_respondem(env, de, assunto, None) is None
+
+
+def test_periodo_enviado_fica_entregue_mesmo_com_pontas_soltas():
+    """Enviado a contabilidade e sem faturas a espera: entregue; as pontas ficam listadas."""
+    import contabilidade_api as c
+    base = {"faturas": {"por_validar": 0, "validadas": 0, "entregues": 8, "com_aviso": 0},
+            "movimentos": {"total": 30, "sem_fatura": 3, "sem_fatura_eur": 50.0},
+            "bancos": [{"banco": "Revolut Business", "ficheiro": False, "por_api": True, "meses_em_falta": ["2026-09"]}]}
+    assert c.avaliar(dict(base))["estado"] == "em_falta"
+    r = c.avaliar(dict(base, enviado=True))
+    assert r["estado"] == "entregue" and len(r["faltas"]) == 2
+    nova = dict(base, enviado=True, faturas=dict(base["faturas"], validadas=1))
+    assert c.avaliar(nova)["estado"] == "em_falta"                       # entrou fatura depois do envio
