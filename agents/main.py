@@ -1495,3 +1495,7 @@ WORKERS["drive-sync"] = _drive_sync.run
 # 09-12-2026: pacotes contabilisticos por empresa, envio de fatura e de extrato pela app.
 from contabilidade_api import router as _contab_router  # noqa: E402
 app.include_router(_contab_router)
+
+# 09-12-2026: aviso trimestral para validar o e-fatura pessoal (so cria um cartao no Hoje).
+from workers import aviso_efatura_trimestral as _aviso_efatura  # noqa: E402
+WORKERS["aviso-efatura-trimestral"] = _aviso_efatura.run

@@ -382,7 +382,8 @@ def test_fluxo_extrato_depois_fatura(cliente):
     # 1. Sem nada: quatro empresas sem dados.
     p = cliente.get("/api/contab/painel?mes=2026-11").json()
     assert [e["empresa"] for e in p["empresas"]] == ["OMNAI", "Sopato", "ENI", "Pessoal"]
-    assert {e["estado"] for e in p["empresas"]} == {"sem_dados"}
+    assert {e["empresa"]: e["estado"] for e in p["empresas"]} == {
+        "OMNAI": "sem_dados", "Sopato": "sem_dados", "ENI": "sem_dados", "Pessoal": "registo"}
     assert p["prazo"] == "2026-12-10"
 
     # 2. Extrato da Sopato: 6 linhas, 2 despesas que pedem fatura.
@@ -441,7 +442,7 @@ def test_fluxo_extrato_depois_fatura(cliente):
 
     # 9. As outras empresas nao foram tocadas.
     outras = [e for e in cliente.get("/api/contab/painel?mes=2026-11").json()["empresas"] if e["empresa"] != "Sopato"]
-    assert {e["estado"] for e in outras} == {"sem_dados"}
+    assert {e["estado"] for e in outras} == {"sem_dados", "registo"}
 
 
 def _jpeg():
@@ -725,3 +726,40 @@ def test_fatura_vai_para_o_drive_com_os_argumentos_certos(cliente, monkeypatch):
     r = cliente.post("/api/contab/fatura?empresa=ENI&nome=a.pdf&mes=2026-11", content=_pdf(FATURA_TXT + ["drive"])).json()
     assert r["drive"] is True
     assert chamadas == [(Path(r["fatura"]["ficheiro"]).name, "ENI", "2026-Q4", "application/pdf", None)]
+
+
+# ------------------------------------------------------- Pessoal: so registo
+
+def test_trimestre_anterior():
+    from workers import aviso_efatura_trimestral as w
+    assert w.trimestre_anterior(date(2027, 1, 5)) == (2026, 4, date(2026, 10, 1), date(2027, 1, 1))
+    assert w.trimestre_anterior(date(2027, 4, 5)) == (2027, 1, date(2027, 1, 1), date(2027, 4, 1))
+    assert w.trimestre_anterior(date(2027, 10, 5))[:2] == (2027, 3)
+
+
+@precisa_bd
+def test_pessoal_e_registo_sem_fecho_nem_envio(cliente, monkeypatch):
+    cliente.meta = {"supplier": "Farmacia", "date": "2026-11-11", "amount": 12.0, "currency": "EUR"}
+    cliente.post("/api/contab/fatura?empresa=Pessoal&nome=f.pdf&mes=2026-11", content=_pdf(FATURA_TXT + ["pessoal"]))
+    cliente.post("/api/contab/extrato?empresa=Pessoal&banco=Bankinter&mes=2026-11&nome=b.csv", content=CSV_MONTANTE)
+    pz = next(e for e in cliente.get("/api/contab/painel?mes=2026-11").json()["empresas"] if e["empresa"] == "Pessoal")
+    assert pz["estado"] == "registo" and pz["registo"] is True and pz["faltas"] == []
+    assert pz["faturas"]["validadas"] == 1 and pz["movimentos"]["total"] == 3
+    assert cliente.get("/api/contab/envio?empresa=Pessoal&mes=2026-11").status_code == 400
+    assert cliente.post("/api/contab/enviar?empresa=Pessoal&mes=2026-11", json={}).status_code == 400
+    assert cliente.post("/api/contab/entregar?empresa=Pessoal&mes=2026-11").status_code == 400
+
+    from services import briefing_emit
+    from workers import aviso_efatura_trimestral as w
+    cartoes = []
+
+    async def falso(**k):
+        cartoes.append(k)
+        return "chave"
+    monkeypatch.setattr(briefing_emit, "emit_briefing", falso)
+    from services import faturas_db
+    faturas_db._pool = None
+    r = asyncio.run(w.run(date(2027, 1, 5)))
+    assert r["trimestre"] == 4 and r["faturas"] == 1
+    assert cartoes[0]["titulo"] == "Validar e-fatura do 4.º trimestre de 2026 (pessoal)"
+    assert cartoes[0]["empresa"] == "Pessoal" and cartoes[0]["chave_parts"] == ("2026", "T4") and "1 fatura pessoal" in cartoes[0]["detalhe"]

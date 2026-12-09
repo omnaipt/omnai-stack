@@ -80,8 +80,7 @@ SMTP = {"sapo.pt": ("smtp.sapo.pt", 465)}          # login testado a 09-12-2026 
 PASTA_ENVIADOS = {"sapo.pt": "Enviados"}
 # Conta de que sai o pacote de cada entidade (David, 09-12-2026). O destinatario
 # (a contabilidade) escreve-se no primeiro envio e fica guardado em contab_destinos.
-REMETENTE = {"Sopato": "sopato.cascais@gmail.com", "ENI": "david.sardinha@sapo.pt",
-             "Pessoal": "david.sardinha@sapo.pt"}
+REMETENTE = {"Sopato": "sopato.cascais@gmail.com", "ENI": "david.sardinha@sapo.pt"}
 
 
 def contas_gmail() -> list[str]:
@@ -315,6 +314,8 @@ async def api_envio(empresa: str, mes: str):
     import contabilidade_api as c
     if empresa not in c.EMPRESAS_PACOTE or not c.RE_MES.match(mes):
         return c._erro("empresa ou mes invalido")
+    if empresa in c.SEM_FECHO:
+        return c._erro("%s e so registo interno: nao tem contabilidade para onde enviar" % empresa)
     pool = await c._pool()
     async with pool.acquire() as conn:
         d = await recolher(conn, empresa, mes)
@@ -339,6 +340,8 @@ async def api_enviar(request: Request, empresa: str, mes: str):
     import contabilidade_api as c
     if empresa not in c.EMPRESAS_PACOTE or not c.RE_MES.match(mes):
         return c._erro("empresa ou mes invalido")
+    if empresa in c.SEM_FECHO:
+        return c._erro("%s e so registo interno: nao tem contabilidade para onde enviar" % empresa)
     try:
         p = await request.json()
     except Exception:

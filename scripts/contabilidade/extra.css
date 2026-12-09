@@ -8,11 +8,11 @@
 .e.em_falta{border-left:4px solid var(--av)}
 .e.pronto{border-left:4px solid var(--ok)}
 .e.entregue{border-left:4px solid var(--ok);opacity:.82}
-.e.sem_dados{border-left:4px solid var(--li)}
+.e.sem_dados,.e.registo{border-left:4px solid var(--li)}
 .et{display:flex;align-items:center;gap:9px;padding:13px 13px 4px;cursor:pointer}
 .et h2{margin:0;font-size:17px;font-weight:650;flex:1}
 .selo{font-size:11px;font-weight:700;border-radius:99px;padding:2px 9px;border:1px solid currentColor;white-space:nowrap}
-.selo.em_falta{color:var(--av)} .selo.pronto,.selo.entregue{color:var(--ok)} .selo.sem_dados{color:var(--tx2)}
+.selo.em_falta{color:var(--av)} .selo.pronto,.selo.entregue{color:var(--ok)} .selo.sem_dados,.selo.registo{color:var(--tx2)}
 .en{padding:0 13px;color:var(--tx2);font-size:13px}
 .fl{list-style:none;margin:8px 0 0;padding:0 13px}
 .fl li{font-size:14px;padding:5px 0 5px 18px;position:relative}

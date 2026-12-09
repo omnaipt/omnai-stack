@@ -25,6 +25,25 @@ grep -q contabilidade_api main.py || cat >> main.py <<'PY'
 from contabilidade_api import router as _contab_router  # noqa: E402
 app.include_router(_contab_router)
 PY
+grep -q aviso_efatura_trimestral main.py || cat >> main.py <<'PY'
+
+# 09-12-2026: aviso trimestral para validar o e-fatura pessoal (so cria um cartao no Hoje).
+from workers import aviso_efatura_trimestral as _aviso_efatura  # noqa: E402
+WORKERS["aviso-efatura-trimestral"] = _aviso_efatura.run
+PY
+SCH=/opt/omnai-stack/schedules/schedules.json
+[ -f $SCH.$S ] || cp -p $SCH $SCH.$S
+python3 - "$SCH" <<'PY'
+import json, sys
+p = sys.argv[1]; d = json.load(open(p, encoding="utf-8"))
+if not any(x.get("taskId") == "aviso-efatura-trimestral" for x in d):
+    d.append({"taskId": "aviso-efatura-trimestral",
+              "description": "Aviso trimestral: validar as faturas pessoais no e-fatura (cartao no Hoje; nao entra no Portal)",
+              "schedule": "At 09:00 AM, on day 5 of January, April, July and October",
+              "cronExpression": "0 9 5 1,4,7,10 *", "timezone": "Europe/Lisbon", "owner": "ana", "enabled": True})
+    json.dump(d, open(p, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+    print("-- agendamento aviso-efatura-trimestral acrescentado")
+PY
 # As fotografias precisam do Pillow. Estava no requirements.txt mas a imagem nunca foi
 # reconstruida: o pip feito a mao perdeu-se quando o container foi recriado.
 docker exec omnai_agents python -c "import PIL, pillow_heif" 2>/dev/null || {
@@ -32,7 +51,7 @@ docker exec omnai_agents python -c "import PIL, pillow_heif" 2>/dev/null || {
 docker exec omnai_agents python -c "import PIL, pillow_heif; print('Pillow', PIL.__version__)" || { echo "ABORTADO: Pillow nao instalou"; exit 5; }
 docker exec omnai_agents python -c "
 import ast
-for f in ('main.py','contabilidade_api.py','contabilidade_envio.py','services/extratos.py','services/movimentos_db.py','services/faturas_db.py','services/faturas_index.py','workers/drive_sync.py'): ast.parse(open('/app/'+f).read())
+for f in ('main.py','contabilidade_api.py','contabilidade_envio.py','services/extratos.py','services/movimentos_db.py','services/faturas_db.py','services/faturas_index.py','workers/drive_sync.py','workers/aviso_efatura_trimestral.py'): ast.parse(open('/app/'+f).read())
 import json, contabilidade_api, services.extratos, workers.drive_sync, services.faturas_index
 json.load(open('/app/config/bancos.json'))
 print('sintaxe e imports ok')" || reverter
@@ -69,27 +88,18 @@ for emp in ("OMNAI", "Sopato", "ENI", "Pessoal"):
     print("   por omissao", emp, e.destino_por_omissao(emp))
 print("   contas de envio:", e.contas_envio())
 PY
-echo "-- copia no Drive das faturas carregadas hoje (o envio para o Drive falhava por erro meu):"
+echo "-- aviso trimestral do e-fatura:"
 docker exec -i omnai_agents python - <<'PY'
-import asyncio, os
-from pathlib import Path
-import asyncpg
-from services import drive
-async def main():
-    c = await asyncpg.connect(os.getenv("POSTGRES_DSN") or os.getenv("DATABASE_URL"))
-    linhas = await c.fetch("select empresa, periodo, ficheiro from faturas where motivo like 'carregada na app%' or motivo = 'recibo de pagamento, nao e a fatura' and criado_em > now() - interval '1 day'")
-    ok = falhou = 0
-    for r in linhas:
-        f = Path(os.getenv("FATURAS_DIR", "/faturas")) / r["ficheiro"]
-        if not f.is_file() or not r["periodo"]:
-            continue
-        try:
-            drive.upload_bytes(f.read_bytes(), f.name, r["empresa"], r["periodo"],
-                               subpasta="_recibos" if "/_recibos/" in r["ficheiro"] else None)
-            ok += 1
-        except Exception as exc:
-            falhou += 1; print("   falhou", f.name, type(exc).__name__, str(exc)[:100])
-    print("   no Drive:", ok, "| falharam:", falhou)
-asyncio.run(main())
+import json
+from datetime import datetime
+from zoneinfo import ZoneInfo
+from services import scheduler
+d = json.load(open("/app/schedules/schedules.json", encoding="utf-8"))
+e = next(x for x in d if x["taskId"] == "aviso-efatura-trimestral")
+t = scheduler._parse_cron(e["cronExpression"], e["timezone"])
+print("   proxima execucao:", t.get_next_fire_time(None, datetime.now(ZoneInfo("Europe/Lisbon"))))
+import urllib.request
+h = json.load(urllib.request.urlopen("http://127.0.0.1:8000/health", timeout=10))
+print("   worker registado:", "aviso-efatura-trimestral" in h.get("workers_implemented", []), "| agendamentos carregados:", h.get("schedules_loaded"))
 PY
 echo "PUBLICADO"

@@ -93,11 +93,11 @@ nav b{display:block;font-size:17px;line-height:1.2}
 .e.em_falta{border-left:4px solid var(--av)}
 .e.pronto{border-left:4px solid var(--ok)}
 .e.entregue{border-left:4px solid var(--ok);opacity:.82}
-.e.sem_dados{border-left:4px solid var(--li)}
+.e.sem_dados,.e.registo{border-left:4px solid var(--li)}
 .et{display:flex;align-items:center;gap:9px;padding:13px 13px 4px;cursor:pointer}
 .et h2{margin:0;font-size:17px;font-weight:650;flex:1}
 .selo{font-size:11px;font-weight:700;border-radius:99px;padding:2px 9px;border:1px solid currentColor;white-space:nowrap}
-.selo.em_falta{color:var(--av)} .selo.pronto,.selo.entregue{color:var(--ok)} .selo.sem_dados{color:var(--tx2)}
+.selo.em_falta{color:var(--av)} .selo.pronto,.selo.entregue{color:var(--ok)} .selo.sem_dados,.selo.registo{color:var(--tx2)}
 .en{padding:0 13px;color:var(--tx2);font-size:13px}
 .fl{list-style:none;margin:8px 0 0;padding:0 13px}
 .fl li{font-size:14px;padding:5px 0 5px 18px;position:relative}
@@ -191,7 +191,7 @@ button.cheio{background:var(--ac);border-color:var(--ac);color:#fff}
 const esc = s => (s==null?"":String(s)).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const MESES = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
 const ABREV = ["Jan","Fev","Mar","Abr","Mai","Jun","Jul","Ago","Set","Out","Nov","Dez"];
-const SELO = {em_falta:"Em falta", pronto:"Pronto", entregue:"Entregue", sem_dados:"Sem dados"};
+const SELO = {em_falta:"Em falta", pronto:"Pronto", entregue:"Entregue", sem_dados:"Sem dados", registo:"Registo"};
 let painel = null, mes = new URLSearchParams(location.search).get("mes"), aberta = null;
 let alvo = null;   // para onde vai o proximo ficheiro escolhido
 
@@ -250,14 +250,17 @@ function cartao(e){
   const el = document.createElement("div");
   el.className = "e " + e.estado + (aberta === e.empresa ? " aberta" : "");
   const f = e.faturas, mv = e.movimentos, noPacote = f.validadas + f.entregues;
-  let resumo = noPacote ? plural(noPacote, "fatura", "faturas") + " no pacote" : "nenhuma fatura no pacote";
+  let resumo = e.registo ? (noPacote ? plural(noPacote, "fatura registada", "faturas registadas") : "nenhuma fatura registada")
+             : noPacote ? plural(noPacote, "fatura", "faturas") + " no pacote" : "nenhuma fatura no pacote";
   if(f.eur) resumo += " · " + dinheiro(f.eur, "EUR");
   if(f.usd) resumo += " · " + dinheiro(f.usd, "USD");
   let linhas = e.faltas.map(x =>
     "<li>" + esc(x.texto) + (x.eur ? " <small>(" + esc(dinheiro(x.eur)) + ")</small>" : "") + "</li>").join("");
   if(mv.despesas && !mv.sem_fatura)
     linhas += '<li class="ok">' + plural(mv.despesas, "despesa", "despesas") + " do banco, todas tratadas</li>";
-  if(e.cego && e.estado !== "sem_dados")
+  if(e.registo)
+    linhas += '<li class="neutro">registo interno <small>sem contabilidade nem fecho mensal; aviso trimestral para validar o e-fatura</small></li>';
+  else if(e.cego && e.estado !== "sem_dados")
     linhas += '<li class="neutro">sem movimentos do banco <small>não sei que despesas faltam documentar</small></li>';
   if(e.estado === "sem_dados")
     linhas = '<li class="neutro">nada carregado em ' + mesNome(e.mes) + " <small>nem faturas nem extratos</small></li>" + linhas;
@@ -354,7 +357,7 @@ async function desenharDetalhe(el, empresa){
   else nada(d.movimentos.total ? "Todas as despesas do banco têm fatura ou foram dispensadas."
                                : "Sem movimentos do banco neste mês. Carrega o extrato para saber o que falta.");
 
-  titulo("Faturas no pacote (" + d.lista_faturas.length + ")");
+  titulo((d.registo ? "Faturas registadas (" : "Faturas no pacote (") + d.lista_faturas.length + ")");
   if(d.lista_faturas.length) d.lista_faturas.forEach(f => el.appendChild(linhaFatura(f, empresa)));
   else nada("Nenhuma fatura de " + mesNome(painel.mes) + " nesta empresa.");
 
@@ -364,7 +367,8 @@ async function desenharDetalhe(el, empresa){
     const l = document.createElement("div");
     l.className = "l";
     let estado;
-    if(b.por_api) estado = plural(b.movimentos, "movimento", "movimentos") + " pela ligação ao banco" +
+    if(d.registo && !b.ficheiro && !b.por_api) estado = "sem extrato neste mês (opcional)";
+    else if(b.por_api) estado = plural(b.movimentos, "movimento", "movimentos") + " pela ligação ao banco" +
                            (b.ficheiro ? "; PDF carregado" : "; falta o PDF oficial");
     else if(!b.ficheiro) estado = "extrato por carregar";
     else {
@@ -375,7 +379,7 @@ async function desenharDetalhe(el, empresa){
                : "ficheiro guardado, movimentos não lidos" + (x.nota ? " (" + x.nota + ")" : "");
     }
     l.innerHTML = '<span class="q">' + esc(b.banco) + '<small>' + esc(estado) + '</small></span>' +
-      '<span class="tag ' + (b.ficheiro ? "ok" : "av") + '">' + (b.ficheiro ? "ok" : "falta") + '</span>';
+      '<span class="tag ' + (b.ficheiro ? "ok" : d.registo ? "n" : "av") + '">' + (b.ficheiro ? "ok" : d.registo ? "opcional" : "falta") + '</span>';
     el.appendChild(l);
   });
 
@@ -394,6 +398,7 @@ async function desenharDetalhe(el, empresa){
     });
   }
 
+  if(d.registo) return;
   const cx = document.createElement("div"); cx.className = "eb"; cx.style.padding = "16px 0 0";
   cx.innerHTML = '<button class="cheio" data-a="enviar">Enviar à contabilidade</button>' +
     (d.faturas.validadas ? '<button data-a="fora" data-p="1">Já enviei por fora</button>' : "");

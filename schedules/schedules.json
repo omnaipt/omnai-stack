@@ -259,5 +259,14 @@
     "timezone": "Europe/Lisbon",
     "owner": "ana",
     "enabled": true
+  },
+  {
+    "taskId": "aviso-efatura-trimestral",
+    "description": "Aviso trimestral: validar as faturas pessoais no e-fatura (cartao no Hoje; nao entra no Portal)",
+    "schedule": "At 09:00 AM, on day 5 of January, April, July and October",
+    "cronExpression": "0 9 5 1,4,7,10 *",
+    "timezone": "Europe/Lisbon",
+    "owner": "ana",
+    "enabled": true
   }
 ]

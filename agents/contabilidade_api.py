@@ -48,6 +48,9 @@ FATURAS_ROOT = Path(os.getenv("FATURAS_DIR", "/faturas"))
 # 09-12-2026 (David): a Previnsa e a JMSoares gerem-se fora da app. Entram a ENI
 # (atividade em nome individual) e as contas pessoais.
 EMPRESAS_PACOTE = ("OMNAI", "Sopato", "ENI", "Pessoal")
+# 09-12-2026 (David): o Pessoal nao tem contabilidade nem fecho mensal; e registo
+# interno. Nao conta para o prazo, nao tem "faltas" de extrato nem envio.
+SEM_FECHO = ("Pessoal",)
 DIA_PRAZO = 10
 MAX_FATURA = 20 * 1024 * 1024
 RE_MES = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
@@ -138,6 +141,12 @@ def avaliar(e: dict) -> dict:
     """
     f, mv = e["faturas"], e["movimentos"]
     faltas: list[dict] = []
+    if e.get("registo"):
+        # So o que pede accao dentro da propria app: dados por confirmar.
+        n = f["por_validar"] + f["com_aviso"]
+        if n:
+            faltas.append({"tipo": "aviso", "n": n, "texto": "%d fatura%s por confirmar" % (n, "s" if n != 1 else "")})
+        return {"estado": "registo", "faltas": faltas, "cego": not mv["total"]}
     if f["por_validar"]:
         faltas.append({"tipo": "validar", "n": f["por_validar"],
                        "texto": "%d fatura%s por validar" % (f["por_validar"], "s" if f["por_validar"] != 1 else "")})
@@ -209,7 +218,7 @@ async def retrato(conn, empresa: str, mes: str) -> dict:
         bancos.append({"banco": nome, "por_api": por_api, "ficheiro": bool(meus),
                        "movimentos": n_mov, "lido": por_api or any(x["n_linhas"] for x in meus),
                        "extratos": meus})
-    e = {"empresa": empresa, "mes": mes,
+    e = {"empresa": empresa, "mes": mes, "registo": empresa in SEM_FECHO,
          "faturas": {k: (float(v) if isinstance(v, Decimal) else int(v)) for k, v in dict(f).items()},
          "movimentos": {k: (float(v) if isinstance(v, Decimal) else int(v)) for k, v in dict(m).items()},
          "bancos": bancos}
@@ -703,6 +712,8 @@ async def api_entregar(empresa: str, mes: str):
     """O pacote foi enviado a contabilidade: as validadas sem problema passam a entregues."""
     if empresa not in EMPRESAS_PACOTE or not RE_MES.match(mes):
         return _erro("empresa ou mes invalido")
+    if empresa in SEM_FECHO:
+        return _erro("%s e so registo interno: nao ha pacote para entregar" % empresa)
     pool = await _pool()
     async with pool.acquire() as conn:
         r = await conn.execute(
