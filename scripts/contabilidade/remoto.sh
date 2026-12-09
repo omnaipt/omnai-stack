@@ -60,6 +60,8 @@ for conta in gmail.GMAIL_ACCOUNTS:
     except Exception as exc:
         print("  ", conta, "| sem token:", type(exc).__name__)
 import contabilidade_envio as e
-print("   destino por omissao OMNAI:", e.destino_por_omissao("OMNAI"))
+for emp in ("OMNAI", "Sopato", "ENI", "Pessoal"):
+    print("   por omissao", emp, e.destino_por_omissao(emp))
+print("   contas de envio:", e.contas_envio())
 PY
 echo "PUBLICADO"

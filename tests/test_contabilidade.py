@@ -620,7 +620,9 @@ def test_mensagem_mime_com_anexos():
     assert "Segue." in m.get_body(("plain",)).get_content()
     assert e.enderecos("a@x.pt; b@x.pt") == ["a@x.pt", "b@x.pt"] and e.enderecos("a@x") is None and e.enderecos("") is None
     assert e.destino_por_omissao("OMNAI") == {"para": "geral@eugest.pt", "de": "david.sardinha@omnai.pt"}
-    assert e.destino_por_omissao("Sopato") == {"para": "", "de": ""}
+    assert e.destino_por_omissao("Sopato") == {"para": "", "de": "sopato.cascais@gmail.com"}
+    assert e.destino_por_omissao("ENI") == {"para": "", "de": "david.sardinha@sapo.pt"}
+    assert m["Message-ID"].endswith("@omnai.pt>") and m["Date"]
 
 
 @precisa_bd
@@ -630,6 +632,7 @@ def test_enviar_a_contabilidade(cliente, monkeypatch):
     _sql("DROP TABLE IF EXISTS contab_envios, contab_destinos")
     monkeypatch.setattr(e, "_ok", False)
     monkeypatch.setattr(e, "contas_gmail", lambda: ["sopato.cascais@gmail.com"])
+    monkeypatch.setattr(e, "contas_smtp", lambda: ["david.sardinha@sapo.pt"])
     enviados = []
 
     def falso(conta, bruto):
@@ -645,7 +648,8 @@ def test_enviar_a_contabilidade(cliente, monkeypatch):
     cliente.post("/api/contab/fatura?empresa=Sopato&nome=h.pdf&mes=2026-11", content=_pdf(FATURA_TXT))
 
     v = cliente.get("/api/contab/envio?empresa=Sopato&mes=2026-11").json()
-    assert v["para"] == "" and v["de"] == "" and v["faturas"] == 1 and not v["complemento"] and not v["nada_novo"]
+    assert v["para"] == "" and v["de"] == "sopato.cascais@gmail.com" and v["faturas"] == 1
+    assert v["contas"] == ["sopato.cascais@gmail.com", "david.sardinha@sapo.pt"] and not v["complemento"] and not v["nada_novo"]
     assert [a["tipo"] for a in v["anexos"]] == ["fatura", "extrato", "gerado", "gerado"]
     assert [f["tipo"] for f in v["faltas"]] == ["sem_fatura"] and "1 movimento" in v["corpo"]
 
@@ -682,3 +686,22 @@ def test_enviar_a_contabilidade(cliente, monkeypatch):
     assert v["complemento"] and "(complemento)" in v["assunto"] and [a["tipo"] for a in v["anexos"]] == ["fatura", "gerado", "gerado"]
     assert cliente.post(u, json=dict(corpo, assunto=v["assunto"], corpo=v["corpo"])).json()["faturas"] == 1
     assert len(enviados) == 2 and _sql("SELECT count(*) FROM contab_envios")[0][0] == 2
+
+
+@precisa_bd
+def test_eni_sai_pelo_smtp_do_sapo(cliente, monkeypatch):
+    import contabilidade_envio as e
+    _sql("DROP TABLE IF EXISTS contab_envios, contab_destinos")
+    monkeypatch.setattr(e, "_ok", False)
+    monkeypatch.setattr(e, "contas_gmail", lambda: ["sopato.cascais@gmail.com"])
+    monkeypatch.setattr(e, "contas_smtp", lambda: ["david.sardinha@sapo.pt"])
+    usados = []
+    monkeypatch.setattr(e, "enviar_gmail", lambda conta, bruto: usados.append(("gmail", conta)) or {"id": "g"})
+    monkeypatch.setattr(e, "enviar_smtp", lambda conta, para, bruto: usados.append(("smtp", conta, tuple(para))) or {"id": "s"})
+    cliente.meta = {"supplier": "Agro Loja", "date": "2026-11-11", "amount": 61.5, "currency": "EUR"}
+    cliente.post("/api/contab/fatura?empresa=ENI&nome=a.pdf&mes=2026-11", content=_pdf(FATURA_TXT + ["eni"]))
+    v = cliente.get("/api/contab/envio?empresa=ENI&mes=2026-11").json()
+    assert v["de"] == "david.sardinha@sapo.pt" and v["para"] == ""
+    r = cliente.post("/api/contab/enviar?empresa=ENI&mes=2026-11",
+                     json={"para": "c@gab.pt, d@gab.pt", "de": v["de"], "assunto": v["assunto"], "corpo": v["corpo"]}).json()
+    assert r["ok"] and usados == [("smtp", "david.sardinha@sapo.pt", ("c@gab.pt", "d@gab.pt"))]

@@ -76,12 +76,33 @@ def _eur(v: Any) -> str:
     return ("%.2f" % float(v)).replace(".", ",")
 
 
+SMTP = {"sapo.pt": ("smtp.sapo.pt", 465)}          # login testado a 09-12-2026 com as credenciais do IMAP
+PASTA_ENVIADOS = {"sapo.pt": "Enviados"}
+# Conta de que sai o pacote de cada entidade (David, 09-12-2026). O destinatario
+# (a contabilidade) escreve-se no primeiro envio e fica guardado em contab_destinos.
+REMETENTE = {"Sopato": "sopato.cascais@gmail.com", "ENI": "david.sardinha@sapo.pt",
+             "Pessoal": "david.sardinha@sapo.pt"}
+
+
 def contas_gmail() -> list[str]:
     try:
         from services import gmail
         return list(gmail.GMAIL_ACCOUNTS)
     except Exception:
         return []
+
+
+def contas_smtp() -> list[str]:
+    """Caixas IMAP da app cujo dominio tem SMTP conhecido (hoje, o Sapo)."""
+    try:
+        from services import imap_client
+        return [c for c in imap_client.available_accounts() if c.rsplit("@", 1)[-1] in SMTP]
+    except Exception:
+        return []
+
+
+def contas_envio() -> list[str]:
+    return contas_gmail() + contas_smtp()
 
 
 def destino_por_omissao(empresa: str) -> dict:
@@ -91,7 +112,8 @@ def destino_por_omissao(empresa: str) -> dict:
         cfg = fecho_pacote.config().get(empresa) or {}
     except Exception:
         cfg = {}
-    return {"para": ", ".join(cfg.get("contabilidade") or []), "de": cfg.get("conta_gmail") or ""}
+    return {"para": ", ".join(cfg.get("contabilidade") or []),
+            "de": cfg.get("conta_gmail") or REMETENTE.get(empresa, "")}
 
 
 def enderecos(texto: str) -> list[str] | None:
@@ -222,10 +244,13 @@ def anexos_gerados(d: dict) -> list[tuple[str, bytes, str]]:
 def montar_mensagem(de: str, para: list[str], assunto: str, corpo: str,
                     ficheiros: list[tuple[str, bytes, str]]) -> bytes:
     """Mensagem MIME completa. Funcao pura, testada sem Gmail."""
+    from email.utils import formatdate, make_msgid
     msg = EmailMessage()
     msg["From"] = de
     msg["To"] = ", ".join(para)
     msg["Subject"] = assunto
+    msg["Date"] = formatdate(localtime=True)
+    msg["Message-ID"] = make_msgid(domain=de.rsplit("@", 1)[-1])
     msg.set_content(corpo)
     for nome, dados, tipo in ficheiros:
         principal, _, sub = (tipo or "application/octet-stream").partition("/")
@@ -248,6 +273,40 @@ def enviar_gmail(conta: str, bruto: bytes) -> dict:
         userId="me", body={"raw": base64.urlsafe_b64encode(bruto).decode("ascii")}).execute()
 
 
+def enviar_smtp(conta: str, para: list[str], bruto: bytes) -> dict:
+    """Envia pelo SMTP da caixa (Sapo) com as credenciais que a app ja usa no IMAP, e
+    deixa copia na pasta de enviados, que o SMTP sozinho nao guarda."""
+    import imaplib
+    import smtplib
+    import ssl
+    import time
+    from email import message_from_bytes
+    from services import imap_client
+    dominio = conta.rsplit("@", 1)[-1]
+    host, porta = SMTP[dominio]
+    cfg = imap_client._config()[conta]
+    with smtplib.SMTP_SSL(host, porta, timeout=60, context=ssl.create_default_context()) as s:
+        s.login(cfg["username"], cfg["password"])
+        recusados = s.sendmail(conta, para, bruto)
+    if recusados:
+        raise RuntimeError("destinatarios recusados: %s" % ", ".join(recusados))
+    try:
+        conn = imap_client._connect(conta)
+        conn.append(PASTA_ENVIADOS.get(dominio, "Sent"), "(\\Seen)", imaplib.Time2Internaldate(time.time()), bruto)
+        conn.logout()
+    except Exception as exc:                       # o email ja saiu; a copia e um extra
+        log.warning("contab.copia_enviados_falhou", conta=conta, err=str(exc))
+    return {"id": message_from_bytes(bruto)["Message-ID"]}
+
+
+def enviar(conta: str, para: list[str], bruto: bytes) -> dict:
+    if conta in contas_gmail():
+        return enviar_gmail(conta, bruto)
+    if conta in contas_smtp():
+        return enviar_smtp(conta, para, bruto)
+    raise ValueError("conta de envio desconhecida: %s" % conta)
+
+
 # ------------------------------------------------------------------ rotas
 
 @router.get("/api/contab/envio")
@@ -266,7 +325,7 @@ async def api_envio(empresa: str, mes: str):
              [{"nome": n, "bytes": len(b), "tipo": "gerado"} for n, b, _ in gerados]
     total = sum(a["bytes"] for a in anexos)
     return JSONResponse(c._j({
-        "empresa": empresa, "mes": mes, "para": dest["para"], "de": dest["de"], "contas": contas_gmail(),
+        "empresa": empresa, "mes": mes, "para": dest["para"], "de": dest["de"] or REMETENTE.get(empresa, ""), "contas": contas_envio(),
         "assunto": assunto_por_omissao(d), "corpo": corpo_por_omissao(d), "anexos": anexos,
         "total_bytes": total, "cabe": total <= MAX_ANEXOS, "faturas": len(d["faturas"]),
         "complemento": d["complemento"], "faltas": d["faltas"],
@@ -290,7 +349,7 @@ async def api_enviar(request: Request, empresa: str, mes: str):
     corpo = (p.get("corpo") or "").strip()
     if not para:
         return c._erro("destinatario em falta ou invalido")
-    if de not in contas_gmail():
+    if de not in contas_envio():
         return c._erro("a conta de envio nao esta ligada a app")
     if not assunto or not corpo:
         return c._erro("assunto e texto sao obrigatorios")
@@ -308,10 +367,10 @@ async def api_enviar(request: Request, empresa: str, mes: str):
 
     bruto = montar_mensagem(de, para, assunto, corpo, ficheiros)
     try:
-        r = await asyncio.to_thread(enviar_gmail, de, bruto)
+        r = await asyncio.to_thread(enviar, de, para, bruto)
     except Exception as exc:
         log.warning("contab.envio_falhou", empresa=empresa, mes=mes, err=str(exc))
-        return c._erro("o Gmail recusou o envio: %s. Nada foi marcado como entregue." % str(exc)[:200], 502)
+        return c._erro("o servidor de email recusou o envio: %s. Nada foi marcado como entregue." % str(exc)[:200], 502)
 
     ids = [f["id"] for f in d["faturas"]]
     async with pool.acquire() as conn:
