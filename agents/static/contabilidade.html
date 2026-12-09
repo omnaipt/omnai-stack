@@ -140,6 +140,12 @@ button[disabled]{opacity:.5}
 .folha p{margin:0 0 12px;color:var(--tx2);font-size:13px}
 .folha label{display:block;font-size:12px;font-weight:600;color:var(--tx2);margin:10px 0 4px}
 .folha .eb{padding:16px 0 0}
+.lote{background:var(--card);border:1px solid var(--li);border-radius:13px;padding:4px 13px 10px;margin-bottom:11px}
+.lote h3{font-size:13px;margin:10px 0 2px;font-weight:650}
+.lote .l .a{padding-left:0}
+.barra{display:flex;gap:8px;align-items:center;margin-bottom:11px;flex-wrap:wrap}
+.barra small{color:var(--tx2);font-size:12px}
+button.cheio{background:var(--ac);border-color:var(--ac);color:#fff}
 @media (min-width:900px){
   #fundo{align-items:center} .folha{border-radius:16px}
   #msgs{bottom:24px}
@@ -158,11 +164,15 @@ button[disabled]{opacity:.5}
 <main>
   <div id="erro"></div>
   <div id="prazo"></div>
+  <div class="barra"><button class="cheio" id="bLote">Carregar faturas</button>
+    <small>vários PDF ou fotografias de uma vez; a app descobre a entidade e casa com o banco</small></div>
+  <div id="lote"></div>
   <div id="lista"></div>
 </main>
 <div id="msgs"></div>
 <div id="fundo"><div class="folha" id="folha"></div></div>
 <input type="file" id="fFatura" accept="application/pdf,image/*,.heic,.heif" multiple hidden>
+<input type="file" id="fLote" accept="application/pdf,image/*,.heic,.heif" multiple hidden>
 <input type="file" id="fExtrato" accept=".csv,.txt,.xlsx,.xls,.pdf,text/csv,application/pdf" hidden>
 <nav>
   <a href="/home"><b>·</b>Home</a>
@@ -496,6 +506,78 @@ document.getElementById("fFatura").onchange = async ev => {
     }catch(e){ espera.remove(); msg("Falhou: " + fic.name, e.message, "al", 10000); }
   }
   recarregar(empresa);
+};
+
+/* ---- lote: varios ficheiros, a app decide a entidade ---- */
+const lote = [];   // {nome, estado, texto, tag, opcoes, fic}
+const TAG = {casada:["ok","casada"], pacote:["ok","no pacote"], confirmar:["av","por confirmar"], escolher:["av","qual é?"],
+             repetida:["n","repetida"], recibo:["n","recibo"], fora:["n","fora da app"], erro:["av","falhou"], ler:["n","a ler..."]};
+
+function desenharLote(){
+  const el = document.getElementById("lote");
+  if(!lote.length){ el.innerHTML = ""; return; }
+  const conta = {};
+  lote.forEach(x => conta[x.estado] = (conta[x.estado] || 0) + 1);
+  const partes = [["casada","casada com o banco","casadas com o banco"],["pacote","no pacote sem pagamento","no pacote sem pagamento"],
+    ["confirmar","por confirmar","por confirmar"],["escolher","à espera que digas a entidade","à espera que digas a entidade"],
+    ["repetida","repetida","repetidas"],["recibo","recibo","recibos"],["fora","fora da app","fora da app"],["erro","falhou","falharam"],
+    ["ler","a ler","a ler"]].filter(p => conta[p[0]]).map(p => conta[p[0]] + " " + (conta[p[0]] === 1 ? p[1] : p[2]));
+  el.className = "lote";
+  el.innerHTML = "<h3>" + plural(lote.length, "ficheiro", "ficheiros") + ": " + esc(partes.join(", ")) + "</h3>";
+  lote.forEach(x => {
+    const l = document.createElement("div"); l.className = "l";
+    const t = TAG[x.estado];
+    l.innerHTML = '<span class="q">' + esc(x.titulo || x.nome) + '<small>' + esc(x.texto || "") + '</small></span>' +
+      '<span class="tag ' + t[0] + '">' + t[1] + '</span>';
+    if(x.estado === "escolher"){
+      const a = document.createElement("div"); a.className = "a";
+      x.opcoes.forEach(emp => { const b = document.createElement("button"); b.className = "pri"; b.textContent = emp;
+        b.onclick = () => enviarLote(x, emp); a.appendChild(b); });
+      l.appendChild(a);
+    }
+    el.appendChild(l);
+  });
+  if(!conta.ler){
+    const cx = document.createElement("div"); cx.className = "eb"; cx.style.padding = "10px 0 0";
+    cx.innerHTML = "<button>Limpar lista</button>";
+    cx.querySelector("button").onclick = () => { for(let i = lote.length - 1; i >= 0; i--) if(lote[i].estado !== "escolher") lote.splice(i, 1); desenharLote(); };
+    el.appendChild(cx);
+  }
+}
+
+const descreve = f => [f.fornecedor || "sem fornecedor", f.data_fatura ? dia(f.data_fatura) : "sem data",
+                       f.valor == null ? "sem valor" : dinheiro(f.valor, f.moeda)].join(" · ");
+
+async function enviarLote(x, empresa){
+  x.estado = "ler"; x.texto = empresa === "auto" ? "a ler o documento..." : "a guardar em " + empresa + "..."; desenharLote();
+  try{
+    const r = await pedir("/api/contab/fatura?empresa=" + encodeURIComponent(empresa) + "&nome=" + encodeURIComponent(x.nome) + "&mes=" + painel.mes,
+      {method:"POST", headers:{"Content-Type": x.fic.type || "application/octet-stream"}, body: x.fic});
+    const f = r.fatura || r.lido || {};
+    x.titulo = (r.fatura ? r.fatura.empresa + " · " : "") + descreve(f);
+    if(r.precisa_empresa){ x.estado = "escolher"; x.opcoes = r.opcoes; x.texto = x.nome + " · não consegui decidir a entidade, escolhe:"; }
+    else if(r.fora){ x.estado = "fora"; x.texto = x.nome + " · é da " + r.fora + ", que se gere fora da app; não guardei"; x.fic = null; }
+    else {
+      x.fic = null;
+      if(r.repetida){ x.estado = "repetida"; x.texto = x.nome + " · já estava carregada" + (f.mes ? " (pacote de " + mesCurto(f.mes) + ")" : ""); }
+      else if(r.recibo){ x.estado = "recibo"; x.texto = x.nome + " · é um recibo de pagamento, não a fatura; guardado fora do pacote"; }
+      else if(f.estado === "por_validar"){ x.estado = "confirmar"; x.texto = x.nome + " · " + (f.paga ? "casada com o pagamento no banco, mas " : "") + (f.aviso || "confirma os dados") + " (abre " + f.empresa + " para confirmar)"; }
+      else if(f.paga){ x.estado = "casada"; x.texto = x.nome + " · " + (r.pagamento ? "pagamento de " + dia(r.pagamento.data) + (r.pagamento.conta_nome ? " em " + r.pagamento.conta_nome : "") : "pagamento no banco") + (f.mes ? " · pacote de " + mesCurto(f.mes) : ""); }
+      else { x.estado = "pacote"; x.texto = x.nome + " · " + (r.porque || "entidade escolhida por ti") + "; ainda sem pagamento no banco" + (f.mes ? " · pacote de " + mesCurto(f.mes) : ""); }
+    }
+  }catch(e){ x.estado = "erro"; x.texto = x.nome + " · " + e.message; }
+  desenharLote();
+  if(empresa !== "auto") carregar();
+}
+
+document.getElementById("bLote").onclick = () => document.getElementById("fLote").click();
+document.getElementById("fLote").onchange = async ev => {
+  const ficheiros = [...ev.target.files]; ev.target.value = "";
+  if(!ficheiros.length) return;
+  const novos = ficheiros.map(fic => ({nome: fic.name, fic, estado: "ler", texto: "em fila"}));
+  lote.unshift(...novos); desenharLote();
+  for(const x of novos) await enviarLote(x, "auto");   // um de cada vez: cada leitura usa o modelo
+  carregar();
 };
 
 document.getElementById("fExtrato").onchange = async ev => {

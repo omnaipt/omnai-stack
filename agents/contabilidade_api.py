@@ -8,7 +8,7 @@ Rotas (todas atras do portao da PWA, como o resto de /api):
   GET  /contabilidade                         o ecra
   GET  /api/contab/painel?mes=                 uma linha por empresa
   GET  /api/contab/detalhe?empresa=&mes=       faturas, movimentos sem fatura, extratos
-  POST /api/contab/fatura?empresa=&nome=...    corpo = o ficheiro (PDF ou imagem)
+  POST /api/contab/fatura?empresa=&nome=...    corpo = o ficheiro (PDF ou imagem); empresa=auto decide a entidade
   POST /api/contab/fatura/{id}/dados           corrigir o que foi lido
   POST /api/contab/extrato?empresa=&banco=&mes=&nome=   corpo = o ficheiro
   POST /api/contab/movimento/{id}/accao        nao_precisa | sem_fatura | casar
@@ -279,9 +279,15 @@ async def api_detalhe(empresa: str, mes: str):
 
 # ----------------------------------------------------------------- fatura
 
-async def _processar_fatura(dados: bytes, nome: str, empresa: str) -> dict:
-    """Ficheiro -> {"pdf", "meta", "recibo", "aviso", "origem"}; nao grava nada."""
-    from services.doc_fiscal import classificar, e_recibo, verificar_destinatario
+EMPRESAS_FORA = ("Previnsa", "JMSoares")      # tem NIF conhecido mas gerem-se fora da app
+_LIDOS: dict[str, tuple[float, dict]] = {}    # sha256 -> (quando, leitura); evita ler duas vezes com o modelo
+_LIDOS_TTL = 1800
+
+
+async def _ler_documento(dados: bytes, nome: str) -> dict:
+    """Ficheiro -> {"pdf", "meta", "texto", "recibo", "origem", "aviso_leitura"}. Nao grava nada
+    e nao depende da entidade: e o que permite decidir a entidade depois de ler."""
+    from services.doc_fiscal import classificar, e_recibo
     from services.invoices import extract_metadata, texto_pdf
     from workers import drive_sync
 
@@ -289,34 +295,128 @@ async def _processar_fatura(dados: bytes, nome: str, empresa: str) -> dict:
     if fmt == "imagem" or nome.lower().endswith(EXT_IMAGEM):
         meta = await drive_sync.ler_foto(dados)
         pdf = await asyncio.to_thread(drive_sync.imagem_para_pdf, dados)
-        recibo = meta.get("tipo") == "recibo"
-        aviso = None if recibo else drive_sync._aviso_foto(meta, empresa)
+        aviso = None
         if not meta.get("e_documento_fiscal", True) and meta.get("tipo") in (None, "outro"):
             aviso = "a fotografia nao parece um documento fiscal; confirma os dados"
-        return {"pdf": pdf, "meta": meta, "recibo": recibo, "aviso": aviso, "origem": "foto"}
+        return {"pdf": pdf, "meta": meta, "texto": "", "recibo": meta.get("tipo") == "recibo",
+                "origem": "foto", "aviso_leitura": aviso}
     if fmt != "pdf":
         raise ValueError("so aceito PDF ou fotografia (JPG, PNG, HEIC)")
     texto = texto_pdf(dados)
     if not texto.strip():
-        return {"pdf": dados, "meta": {"supplier": Path(nome).stem[:40] or None}, "recibo": False,
-                "aviso": "PDF sem texto (digitalizado); confirma fornecedor, data e valor", "origem": "pdf_imagem"}
+        return {"pdf": dados, "meta": {"supplier": Path(nome).stem[:40] or None}, "texto": "", "recibo": False,
+                "origem": "pdf_imagem",
+                "aviso_leitura": "PDF sem texto (digitalizado); confirma fornecedor, data e valor"}
     meta = await extract_metadata(dados, hint_subject=nome)
     if meta.get("error") and not meta.get("supplier"):
         meta = {"supplier": Path(nome).stem[:40] or None, "error": meta.get("error")}
     recibo = e_recibo(texto)["e_recibo"]
-    aviso = None if recibo else verificar_destinatario(texto, empresa)
-    if not recibo and not aviso:
+    aviso = None
+    if not recibo:
         # Quem carrega a mao esta a dizer que e fatura. So se contraria quando o
         # classificador reconhece outra coisa (extrato, orcamento, aviso de
         # cobranca); "indeterminado" e o caso normal de faturas estrangeiras.
         c = classificar(texto, nome)
         if not c["e_fatura"] and c["tipo"] != "indeterminado":
             aviso = "parece ser %s e nao uma fatura; confirma antes de entregar" % c["tipo"].replace("_", " ")
-    if not aviso and (meta.get("amount") in (None, "") or not meta.get("date")):
-        aviso = "nao consegui ler %s; confirma os dados" % (
-            "o valor e a data" if not meta.get("date") and meta.get("amount") in (None, "")
-            else "a data" if not meta.get("date") else "o valor")
-    return {"pdf": dados, "meta": meta, "recibo": recibo, "aviso": aviso, "origem": "pdf"}
+        elif meta.get("amount") in (None, "") or not meta.get("date"):
+            aviso = "nao consegui ler %s; confirma os dados" % (
+                "o valor e a data" if not meta.get("date") and meta.get("amount") in (None, "")
+                else "a data" if not meta.get("date") else "o valor")
+    return {"pdf": dados, "meta": meta, "texto": texto, "recibo": recibo, "origem": "pdf", "aviso_leitura": aviso}
+
+
+def _aviso_para(p: dict, empresa: str) -> str | None:
+    """Aviso final de um documento ja lido, agora que se sabe a entidade."""
+    from services.doc_fiscal import verificar_destinatario
+    from workers import drive_sync
+    if p["recibo"]:
+        return None
+    if p["origem"] == "foto":
+        return drive_sync._aviso_foto(p["meta"], empresa) or p["aviso_leitura"]
+    if p["texto"]:
+        return verificar_destinatario(p["texto"], empresa) or p["aviso_leitura"]
+    return p["aviso_leitura"]
+
+
+async def _nifs(conn) -> dict[str, str]:
+    """NIF -> entidade, da ficha das empresas (ecra Empresas) e do doc_fiscal."""
+    from services.doc_fiscal import NIF_EMPRESA
+    out = {nif: emp for emp, nif in NIF_EMPRESA.items()}
+    try:
+        for r in await conn.fetch("SELECT empresa, valor FROM empresa_dados WHERE campo ILIKE 'NIF%'"):
+            nif = re.sub(r"\D", "", r["valor"] or "")
+            if len(nif) == 9:
+                out.setdefault(nif, r["empresa"])
+    except Exception:
+        pass
+    return out
+
+
+def _nifs_do_documento(p: dict) -> set[str]:
+    nifs = set()
+    cliente = re.sub(r"\D", "", str(p["meta"].get("customer_nif") or ""))
+    if len(cliente) == 9:
+        nifs.add(cliente)
+    if p["texto"]:
+        from services.doc_fiscal import _nifs_no_texto, _norm
+        nifs |= _nifs_no_texto(_norm(p["texto"]))
+    return nifs
+
+
+async def adivinhar_entidade(conn, p: dict) -> dict:
+    """De que entidade e este documento? Devolve {"empresa", "porque", "movimento_id", "opcoes", "fora"}.
+
+    Ordem das provas:
+      1. um pagamento no banco, ainda sem fatura, que casa com o valor e a data (e de
+         preferencia com o nome): diz a entidade e ja fica casado;
+      2. o NIF do cliente no documento. O NIF pessoal serve a ENI e ao Pessoal, por
+         isso sozinho nao decide;
+      3. nada: pergunta-se.
+    Nunca se escolhe por palpite: errar a entidade poe a despesa na contabilidade errada.
+    """
+    from services.doc_fiscal import NIF_PESSOAL
+    meta = p["meta"]
+    res = {"empresa": None, "porque": None, "movimento_id": None, "opcoes": list(EMPRESAS_PACOTE), "fora": None}
+    mapa = await _nifs(conn)
+    nifs = _nifs_do_documento(p)
+    por_nif = {mapa[n] for n in nifs if n in mapa}
+    pessoal = any(n in NIF_PESSOAL for n in nifs) or "Pessoal" in por_nif
+    por_nif.discard("Pessoal")
+    fora = [e for e in por_nif if e in EMPRESAS_FORA]
+    dentro = [e for e in por_nif if e in EMPRESAS_PACOTE]
+    if fora and not dentro and not pessoal:
+        res.update(fora=fora[0], opcoes=[])
+        return res
+
+    data = extratos.ler_data(meta.get("date")) if meta.get("date") else None
+    valor = extratos.ler_valor(meta.get("amount")) if meta.get("amount") not in (None, "") else None
+    if data and valor and not p["recibo"]:
+        fat = {"valor": valor, "moeda": (meta.get("currency") or "EUR"), "fornecedor": meta.get("supplier"),
+               "data_fatura": data}
+        movs = await conn.fetch(
+            """SELECT id, empresa, fonte, data, tipo, valor, moeda, valor_orig, moeda_orig, descricao, contraparte
+                 FROM movimentos_bancarios
+                WHERE categoria = 'despesa' AND match_estado IN ('sem_fatura','por_casar')
+                  AND empresa = ANY($1::text[]) AND data BETWEEN $2 AND $3""",
+            list(EMPRESAS_PACOTE), data - timedelta(days=45), data + timedelta(days=45))
+        pontos = sorted(((movimentos_db.pontuar(dict(m), fat), m) for m in movs), key=lambda x: -x[0])
+        pontos = [(s, m) for s, m in pontos if s >= 1.0]
+        if pontos:
+            melhor_s, melhor = pontos[0]
+            outras = {m["empresa"] for s, m in pontos if m["empresa"] != melhor["empresa"] and s >= melhor_s - 0.5}
+            contradiz = bool(dentro) and melhor["empresa"] not in dentro
+            if not outras and not contradiz:
+                res.update(empresa=melhor["empresa"], movimento_id=str(melhor["id"]),
+                           porque="casa com o pagamento de %s no banco" % melhor["data"].strftime("%d/%m"))
+                return res
+            res["opcoes"] = sorted(outras | {melhor["empresa"]} | set(dentro), key=list(EMPRESAS_PACOTE).index)
+
+    if len(dentro) == 1 and not pessoal:
+        res.update(empresa=dentro[0], porque="NIF da %s no documento" % dentro[0])
+    elif pessoal and not dentro:
+        res["opcoes"] = ["ENI", "Pessoal"]
+    return res
 
 
 async def _fatura(conn, fid) -> dict | None:
@@ -328,39 +428,74 @@ async def _fatura(conn, fid) -> dict | None:
     return dict(r) if r else None
 
 
+def _resumo_meta(meta: dict) -> dict:
+    return {"fornecedor": meta.get("supplier"), "data_fatura": meta.get("date"),
+            "valor": float(extratos.ler_valor(meta.get("amount"))) if extratos.ler_valor(meta.get("amount")) is not None else None,
+            "moeda": meta.get("currency") or "EUR"}
+
+
 @router.post("/api/contab/fatura")
-async def api_fatura(request: Request, empresa: str, nome: str = "fatura.pdf",
+async def api_fatura(request: Request, empresa: str = "auto", nome: str = "fatura.pdf",
                      mes: str | None = None, movimento_id: str | None = None):
+    """Carrega uma fatura. empresa=auto deixa a app decidir a entidade (ver adivinhar_entidade);
+    quando nao consegue, nao grava nada e devolve precisa_empresa com as opcoes."""
     from workers import drive_sync
     from services.invoices import _hashes
     import hashlib
+    import time
 
-    if empresa not in EMPRESAS_PACOTE:
+    if empresa != "auto" and empresa not in EMPRESAS_PACOTE:
         return _erro("empresa desconhecida")
     if mes and not RE_MES.match(mes):
         return _erro("mes invalido")
     dados = await _corpo(request, MAX_FATURA)
     if dados is None:
         return _erro("ficheiro vazio ou acima de 20 MB", 413)
+    sha = hashlib.sha256(dados).hexdigest()
 
     pool = await _pool()
     # Mesmo ficheiro outra vez: devolve a fatura que ja existe em vez de duplicar.
-    ja = _hashes().get(hashlib.sha256(dados).hexdigest())
+    ja = _hashes().get(sha)
     if ja and (FATURAS_ROOT / ja).exists():
         async with pool.acquire() as conn:
             fid = await conn.fetchval("SELECT id FROM faturas WHERE ficheiro = $1", ja)
             if fid:
                 return JSONResponse(_j({"ok": True, "repetida": True, "fatura": await _fatura(conn, fid)}))
 
-    try:
-        p = await _processar_fatura(dados, nome, empresa)
-    except ValueError as exc:
-        return _erro(str(exc), 415)
-    except Exception as exc:
-        log.warning("contab.fatura_falhou", nome=nome, err=str(exc))
-        return _erro("nao consegui ler o documento: %s" % str(exc)[:160], 422)
+    agora = time.time()
+    for k in [k for k, (t, _) in _LIDOS.items() if agora - t > _LIDOS_TTL]:
+        _LIDOS.pop(k, None)
+    if sha in _LIDOS:
+        p = _LIDOS[sha][1]
+    else:
+        try:
+            p = await _ler_documento(dados, nome)
+        except ValueError as exc:
+            return _erro(str(exc), 415)
+        except Exception as exc:
+            log.warning("contab.fatura_falhou", nome=nome, err=str(exc))
+            return _erro("nao consegui ler o documento: %s" % str(exc)[:160], 422)
+        if len(_LIDOS) >= 60:                      # um lote grande nao pode encher a memoria
+            _LIDOS.pop(min(_LIDOS, key=lambda k: _LIDOS[k][0]), None)
+        _LIDOS[sha] = (agora, p)
 
-    meta, recibo, aviso = p["meta"], p["recibo"], p["aviso"]
+    porque = None
+    if empresa == "auto":
+        async with pool.acquire() as conn:
+            await _garantir(conn)
+            g = await adivinhar_entidade(conn, p)
+        if g["fora"]:
+            _LIDOS.pop(sha, None)
+            return JSONResponse(_j({"ok": True, "fora": g["fora"], "lido": _resumo_meta(p["meta"])}))
+        if not g["empresa"]:
+            return JSONResponse(_j({"ok": True, "precisa_empresa": True, "opcoes": g["opcoes"],
+                                    "lido": _resumo_meta(p["meta"]), "recibo": p["recibo"]}))
+        empresa, porque = g["empresa"], g["porque"]
+        movimento_id = movimento_id or g["movimento_id"]
+    _LIDOS.pop(sha, None)
+
+    meta, recibo = p["meta"], p["recibo"]
+    aviso = _aviso_para(p, empresa)
     trimestre = drive_sync._trimestre(meta)
     sub = Path(empresa) / trimestre / ("_recibos" if recibo else "")
     rel = await asyncio.to_thread(drive_sync._gravar_local, sub, drive_sync.nome_canonico(meta, recibo), p["pdf"])
@@ -386,7 +521,8 @@ async def api_fatura(request: Request, empresa: str, nome: str = "fatura.pdf",
         if movimento_id and not recibo:
             r = await conn.execute(
                 """UPDATE movimentos_bancarios SET match_estado='casado', fatura_id=$2, actualizado_em=now()
-                    WHERE id=$1::uuid AND empresa=$3 AND categoria='despesa'""", movimento_id, fid, empresa)
+                    WHERE id=$1::uuid AND empresa=$3 AND categoria='despesa'
+                      AND match_estado IN ('sem_fatura','por_casar')""", movimento_id, fid, empresa)
             casou = r.endswith(" 1")
     if not casou and not recibo:
         try:
@@ -406,8 +542,11 @@ async def api_fatura(request: Request, empresa: str, nome: str = "fatura.pdf",
 
     async with pool.acquire() as conn:
         fat = await _fatura(conn, fid)
+        pago = await conn.fetchrow(
+            "SELECT data, conta_nome FROM movimentos_bancarios WHERE fatura_id = $1 ORDER BY data LIMIT 1", fid)
     return JSONResponse(_j({"ok": True, "repetida": False, "fatura": fat, "recibo": recibo,
-                            "origem": p["origem"], "drive": drive_ok}))
+                            "origem": p["origem"], "drive": drive_ok, "porque": porque,
+                            "pagamento": dict(pago) if pago else None}))
 
 
 @router.post("/api/contab/fatura/{fatura_id}/dados")

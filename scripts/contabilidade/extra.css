@@ -55,6 +55,12 @@ button[disabled]{opacity:.5}
 .folha p{margin:0 0 12px;color:var(--tx2);font-size:13px}
 .folha label{display:block;font-size:12px;font-weight:600;color:var(--tx2);margin:10px 0 4px}
 .folha .eb{padding:16px 0 0}
+.lote{background:var(--card);border:1px solid var(--li);border-radius:13px;padding:4px 13px 10px;margin-bottom:11px}
+.lote h3{font-size:13px;margin:10px 0 2px;font-weight:650}
+.lote .l .a{padding-left:0}
+.barra{display:flex;gap:8px;align-items:center;margin-bottom:11px;flex-wrap:wrap}
+.barra small{color:var(--tx2);font-size:12px}
+button.cheio{background:var(--ac);border-color:var(--ac);color:#fff}
 @media (min-width:900px){
   #fundo{align-items:center} .folha{border-radius:16px}
   #msgs{bottom:24px}

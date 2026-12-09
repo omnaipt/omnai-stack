@@ -519,3 +519,87 @@ def test_revolut_pdf_guarda_sem_duplicar_movimentos(cliente):
     assert _sql("SELECT count(*) FROM movimentos_bancarios")[0][0] == 2
     o = next(e for e in cliente.get("/api/contab/painel?mes=2026-11").json()["empresas"] if e["empresa"] == "OMNAI")
     assert [f["texto"] for f in o["faltas"]] == ["1 despesa sem fatura"]
+
+
+# ------------------------------------------------------- lote (empresa=auto)
+
+def _fichas():
+    _sql("""CREATE TABLE IF NOT EXISTS empresa_dados (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+            empresa text, campo text, valor text, ordem int, nota text, actualizado_em timestamptz DEFAULT now())""")
+    _sql("TRUNCATE empresa_dados")
+    _sql("""INSERT INTO empresa_dados (empresa, campo, valor) VALUES ('OMNAI','NIF / NIPC','519270592'),
+            ('Sopato','NIF / NIPC','501085513'), ('Pessoal','NIF','230791611'),
+            ('Previnsa','NIF / NIPC português','519462947'), ('JMSoares','NIF / NIPC','503647225')""")
+
+
+def _auto(cliente, linhas, nome="f.pdf", **meta):
+    cliente.meta = meta
+    return cliente.post("/api/contab/fatura?empresa=auto&nome=%s&mes=2026-11" % nome, content=_pdf(linhas)).json()
+
+
+@precisa_bd
+def test_lote_entidade_pelo_pagamento_no_banco(cliente):
+    _fichas()
+    cliente.post("/api/contab/extrato?empresa=Sopato&banco=CCAM%20Mafra&mes=2026-11&nome=nov.csv", content=CSV_DEB_CRED)
+    r = _auto(cliente, ["Invoice 118", "Hostinger International Ltd", "Total 120,00 EUR"],
+              supplier="Hostinger International", date="2026-11-05", amount=120.0, currency="EUR")
+    assert r["fatura"]["empresa"] == "Sopato" and r["fatura"]["paga"] is True and r["fatura"]["estado"] == "validada"
+    assert "pagamento de 05/11" in r["porque"] and r["pagamento"]["conta_nome"] == "CCAM Mafra"
+
+
+@precisa_bd
+def test_lote_entidade_pelo_nif_e_fora_da_app(cliente):
+    _fichas()
+    r = _auto(cliente, ["Fatura FT 1/22", "Fornecedor X Lda NIF 500100200", "Cliente: OMNAI Consulting Lda", "NIF 519270592",
+                        "Total 80,00"], supplier="Fornecedor X", date="2026-11-09", amount=80.0)
+    assert r["fatura"]["empresa"] == "OMNAI" and r["porque"] == "NIF da OMNAI no documento" and r["fatura"]["paga"] is False
+    antes = _sql("SELECT count(*) FROM faturas")[0][0]
+    r = _auto(cliente, ["Fatura FT 9", "Cliente: Previnsa Portugal Unipessoal Lda", "NIF 519462947", "Total 10,00"],
+              supplier="Y", date="2026-11-09", amount=10.0)
+    assert r["fora"] == "Previnsa" and "fatura" not in r
+    assert _sql("SELECT count(*) FROM faturas")[0][0] == antes
+
+
+@precisa_bd
+def test_lote_nif_pessoal_pergunta_entre_eni_e_pessoal_e_le_uma_so_vez(cliente, monkeypatch):
+    _fichas()
+    from services import invoices
+    chamadas = []
+    original = invoices.extract_metadata
+
+    async def conta(pdf_bytes, hint_from="", hint_subject=""):
+        chamadas.append(1)
+        return await original(pdf_bytes, hint_from, hint_subject)
+    monkeypatch.setattr(invoices, "extract_metadata", conta)
+    linhas = ["Fatura FT 77", "Agro Loja Lda", "Cliente: David Sardinha", "NIF 230791611", "Total 61,50"]
+    r = _auto(cliente, linhas, supplier="Agro Loja", date="2026-11-11", amount=61.5)
+    assert r["precisa_empresa"] is True and r["opcoes"] == ["ENI", "Pessoal"] and r["lido"]["valor"] == 61.5
+    assert _sql("SELECT count(*) FROM faturas")[0][0] == 0            # nada gravado enquanto nao se sabe
+    f = cliente.post("/api/contab/fatura?empresa=ENI&nome=f.pdf&mes=2026-11", content=_pdf(linhas)).json()
+    assert f["fatura"]["empresa"] == "ENI" and f["fatura"]["estado"] == "validada" and len(chamadas) == 1
+
+
+@precisa_bd
+def test_lote_dois_pagamentos_iguais_em_entidades_diferentes_pergunta(cliente):
+    _fichas()
+    _sql("""INSERT INTO movimentos_bancarios (fonte, ext_id, tx_id, empresa, data, valor, moeda, descricao, contraparte,
+                                             categoria, match_estado, tipo) VALUES
+            ('extrato','e1','e1','ENI','2026-11-12',-50,'EUR','COMPRA LIDL','LIDL','despesa','sem_fatura','card_payment'),
+            ('extrato','p1','p1','Pessoal','2026-11-12',-50,'EUR','COMPRA LIDL','LIDL','despesa','sem_fatura','card_payment')""")
+    r = _auto(cliente, ["Fatura simplificada", "LIDL", "Total 50,00"], supplier="Lidl", date="2026-11-12", amount=50.0)
+    assert r["precisa_empresa"] is True and r["opcoes"] == ["ENI", "Pessoal"]
+    assert _sql("SELECT count(*) FROM movimentos_bancarios WHERE match_estado='casado'")[0][0] == 0
+
+
+@precisa_bd
+def test_lote_nif_manda_quando_contradiz_o_banco_e_sem_pistas_pergunta_tudo(cliente):
+    _fichas()
+    _sql("""INSERT INTO movimentos_bancarios (fonte, ext_id, tx_id, empresa, data, valor, moeda, descricao, contraparte,
+                                             categoria, match_estado, tipo) VALUES
+            ('extrato','s1','s1','Sopato','2026-11-12',-33,'EUR','COMPRA STAPLES','STAPLES','despesa','sem_fatura','card_payment')""")
+    r = _auto(cliente, ["Fatura FT 5", "Staples", "Cliente OMNAI Consulting", "NIF 519270592", "Total 33,00"],
+              supplier="Staples", date="2026-11-12", amount=33.0)
+    assert r["fatura"]["empresa"] == "OMNAI" and r["fatura"]["paga"] is False
+    assert _sql("SELECT match_estado FROM movimentos_bancarios WHERE ext_id='s1'")[0][0] == "sem_fatura"
+    r = _auto(cliente, ["Documento", "Cafe Central", "Total 4,20"], nome="g.pdf", supplier="Cafe Central", date="2026-11-13", amount=4.2)
+    assert r["precisa_empresa"] is True and r["opcoes"] == ["OMNAI", "Sopato", "ENI", "Pessoal"]
