@@ -202,9 +202,9 @@ def test_contraparte():
 
 def test_chaves_estaveis_e_distintas():
     l = extratos.linhas_de_tabela(extratos.tabela_de_csv(CSV_DEB_CRED))["linhas"]
-    a = extratos.chaves_unicas(l, "Sopato", "Millennium BCP")
-    assert a == extratos.chaves_unicas(l, "Sopato", "Millennium BCP") and len(set(a)) == len(a)
-    assert set(a).isdisjoint(extratos.chaves_unicas(l, "JMSoares", "Millennium BCP"))
+    a = extratos.chaves_unicas(l, "Sopato", "CCAM Mafra")
+    assert a == extratos.chaves_unicas(l, "Sopato", "CCAM Mafra") and len(set(a)) == len(a)
+    assert set(a).isdisjoint(extratos.chaves_unicas(l, "JMSoares", "CCAM Mafra"))
     # sem saldo, dois cafes iguais no mesmo dia sao dois movimentos
     iguais = [{"data": date(2026, 11, 3), "descricao": "CAFE", "valor": D("-1.20"), "saldo": None}] * 2
     assert len(set(extratos.chaves_unicas(iguais, "OMNAI", "BCP"))) == 2
@@ -283,8 +283,8 @@ def test_avaliar():
     import contabilidade_api as c
     assert c.avaliar(_retrato())["estado"] == "sem_dados"
     r = c.avaliar(_retrato(faturas={"validadas": 6}, bancos=[
-        {"banco": "Millennium BCP", "por_api": False, "ficheiro": False}]))
-    assert r["estado"] == "em_falta" and r["faltas"][0]["texto"] == "extrato Millennium BCP" and r["cego"]
+        {"banco": "CCAM Mafra", "por_api": False, "ficheiro": False}]))
+    assert r["estado"] == "em_falta" and r["faltas"][0]["texto"] == "extrato CCAM Mafra" and r["cego"]
     r = c.avaliar(_retrato(faturas={"validadas": 6}, movimentos={"total": 20, "despesas": 9, "sem_fatura": 2,
                                                                  "sem_fatura_eur": 71.5},
                            bancos=[{"banco": "Revolut Business", "por_api": True, "ficheiro": False}]))
@@ -379,12 +379,12 @@ FATURA_TXT = ["FATURA FT 2026/118", "Hostinger International Ltd", "Cliente: OMN
 def test_fluxo_extrato_depois_fatura(cliente):
     # 1. Sem nada: quatro empresas sem dados.
     p = cliente.get("/api/contab/painel?mes=2026-11").json()
-    assert [e["empresa"] for e in p["empresas"]] == ["OMNAI", "Previnsa", "JMSoares", "Sopato"]
+    assert [e["empresa"] for e in p["empresas"]] == ["OMNAI", "Sopato", "ENI", "Pessoal"]
     assert {e["estado"] for e in p["empresas"]} == {"sem_dados"}
     assert p["prazo"] == "2026-12-10"
 
     # 2. Extrato da Sopato: 6 linhas, 2 despesas que pedem fatura.
-    r = cliente.post("/api/contab/extrato?empresa=Sopato&banco=Millennium%20BCP&mes=2026-11&nome=nov.csv",
+    r = cliente.post("/api/contab/extrato?empresa=Sopato&banco=CCAM%20Mafra&mes=2026-11&nome=nov.csv",
                      content=CSV_DEB_CRED).json()
     assert r["ok"] and r["linhas"] == 6 and r["novas"] == 6 and r["saldos_batem"] is True and r["lido_por"] == "regras"
     assert r["drive"] is False            # sem token do Drive nos testes: falha sem partir o pedido
@@ -395,10 +395,10 @@ def test_fluxo_extrato_depois_fatura(cliente):
     assert s["bancos"][0]["ficheiro"] and s["bancos"][0]["movimentos"] == 6
 
     # 3. O mesmo ficheiro outra vez nao duplica; um extrato sobreposto so traz o que e novo.
-    assert cliente.post("/api/contab/extrato?empresa=Sopato&banco=Millennium%20BCP&mes=2026-11&nome=nov.csv",
+    assert cliente.post("/api/contab/extrato?empresa=Sopato&banco=CCAM%20Mafra&mes=2026-11&nome=nov.csv",
                         content=CSV_DEB_CRED).json()["repetido"] is True
     mais = CSV_DEB_CRED.replace(b"Saldo final", "25-11-2026;25-11-2026;COMPRA LEROY MERLIN;16,39;;2.000,00\r\nSaldo final".encode("cp1252"))
-    r2 = cliente.post("/api/contab/extrato?empresa=Sopato&banco=Millennium%20BCP&mes=2026-11&nome=nov2.csv",
+    r2 = cliente.post("/api/contab/extrato?empresa=Sopato&banco=CCAM%20Mafra&mes=2026-11&nome=nov2.csv",
                       content=mais).json()
     assert r2["linhas"] == 7 and r2["novas"] == 1
 
@@ -452,10 +452,10 @@ def _jpeg():
 @precisa_bd
 def test_fatura_com_dados_em_falta_fica_por_confirmar(cliente):
     cliente.meta = {"supplier": "Papelaria Central", "date": None, "amount": None}
-    f = cliente.post("/api/contab/fatura?empresa=JMSoares&nome=p.pdf&mes=2026-11", content=_pdf(FATURA_TXT + ["x"])).json()
+    f = cliente.post("/api/contab/fatura?empresa=ENI&nome=p.pdf&mes=2026-11", content=_pdf(FATURA_TXT + ["x"])).json()
     fat = f["fatura"]
     assert fat["estado"] == "por_validar" and "confirma" in fat["aviso"] and fat["mes"] == "2026-11"
-    j = next(e for e in cliente.get("/api/contab/painel?mes=2026-11").json()["empresas"] if e["empresa"] == "JMSoares")
+    j = next(e for e in cliente.get("/api/contab/painel?mes=2026-11").json()["empresas"] if e["empresa"] == "ENI")
     assert [x["tipo"] for x in j["faltas"]][:1] == ["aviso"] and j["faturas"]["por_validar"] == 0
     r = cliente.post("/api/contab/fatura/%s/dados" % fat["id"],
                      json={"fornecedor": "Papelaria Central Lda", "data": "2026-11-14", "valor": "23,50", "validar": True}).json()
@@ -472,6 +472,7 @@ def test_recibo_nao_entra_e_formato_errado_e_recusado(cliente):
         assert r["fatura"]["estado"] == "ignorada"
     assert cliente.post("/api/contab/fatura?empresa=OMNAI&nome=x.docx", content=b"PK\x03\x04isto nao e pdf").status_code == 415
     assert cliente.post("/api/contab/fatura?empresa=Marte&nome=x.pdf", content=b"%PDF").status_code == 400
+    assert cliente.post("/api/contab/fatura?empresa=Previnsa&nome=x.pdf", content=b"%PDF").status_code == 400
     assert cliente.post("/api/contab/extrato?empresa=OMNAI&banco=BCP&mes=2026-13", content=b"x").status_code == 400
     assert cliente.post("/api/contab/fatura?empresa=OMNAI", content=b"").status_code == 413
 
@@ -481,7 +482,7 @@ def test_extrato_de_uma_empresa_nao_casa_com_fatura_de_outra(cliente):
     from services import movimentos_db
     _sql("""INSERT INTO faturas (empresa, mes, fornecedor, data_fatura, valor, moeda, ficheiro, estado)
             VALUES ('OMNAI', '2026-11-01', 'Hostinger International', '2026-11-05', 120, 'EUR', 'OMNAI/x.pdf', 'validada')""")
-    cliente.post("/api/contab/extrato?empresa=Sopato&banco=Millennium%20BCP&mes=2026-11&nome=nov.csv", content=CSV_DEB_CRED)
+    cliente.post("/api/contab/extrato?empresa=Sopato&banco=CCAM%20Mafra&mes=2026-11&nome=nov.csv", content=CSV_DEB_CRED)
     assert _sql("SELECT count(*) FROM movimentos_bancarios WHERE match_estado='casado'")[0][0] == 0
     # ... mas um movimento Revolut (regra antiga) continua a poder casar com ela
     _sql("""INSERT INTO movimentos_bancarios (fonte, ext_id, tx_id, empresa, data, valor, moeda, descricao, contraparte,
@@ -511,11 +512,10 @@ def test_revolut_pdf_guarda_sem_duplicar_movimentos(cliente):
             ('revolut','a','a','OMNAI','2026-11-06',-18,'EUR','Claude','despesa','sem_fatura'),
             ('revolut','b','b','OMNAI','2026-11-07',500,'EUR','Cliente','receita','nao_precisa')""")
     o = next(e for e in cliente.get("/api/contab/painel?mes=2026-11").json()["empresas"] if e["empresa"] == "OMNAI")
-    assert [f["texto"] for f in o["faltas"]] == ["1 despesa sem fatura", "extrato Millennium BCP",
-                                                 "PDF do extrato Revolut Business"]
+    assert [f["texto"] for f in o["faltas"]] == ["1 despesa sem fatura", "PDF do extrato Revolut Business"]
     r = cliente.post("/api/contab/extrato?empresa=OMNAI&banco=Revolut%20Business&mes=2026-11&nome=rev.pdf",
                      content=_pdf(["Revolut statement"])).json()
     assert r["lido_por"] == "api" and r["linhas"] == 0
     assert _sql("SELECT count(*) FROM movimentos_bancarios")[0][0] == 2
     o = next(e for e in cliente.get("/api/contab/painel?mes=2026-11").json()["empresas"] if e["empresa"] == "OMNAI")
-    assert [f["texto"] for f in o["faltas"]] == ["1 despesa sem fatura", "extrato Millennium BCP"]
+    assert [f["texto"] for f in o["faltas"]] == ["1 despesa sem fatura"]

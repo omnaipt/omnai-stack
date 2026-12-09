@@ -44,7 +44,9 @@ router = APIRouter()
 
 _AQUI = Path(__file__).parent
 FATURAS_ROOT = Path(os.getenv("FATURAS_DIR", "/faturas"))
-EMPRESAS_PACOTE = ("OMNAI", "Previnsa", "JMSoares", "Sopato")
+# 09-12-2026 (David): a Previnsa e a JMSoares gerem-se fora da app. Entram a ENI
+# (atividade em nome individual) e as contas pessoais.
+EMPRESAS_PACOTE = ("OMNAI", "Sopato", "ENI", "Pessoal")
 DIA_PRAZO = 10
 MAX_FATURA = 20 * 1024 * 1024
 RE_MES = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
@@ -235,13 +237,13 @@ async def api_painel(mes: str | None = None):
     lista = sorted({r["m"] for r in meses} | {mes, mes_anterior(), date.today().strftime("%Y-%m")}, reverse=True)
     p = prazo(mes)
     return JSONResponse(_j({"mes": mes, "meses": lista[:12], "prazo": p, "dias_para_prazo": (p - date.today()).days,
-                            "empresas": empresas, "empresas_upload": list(faturas_db.EMPRESAS),
+                            "empresas": empresas, "empresas_upload": list(EMPRESAS_PACOTE),
                             "bancos": {k: [b.get("banco") for b in v] for k, v in bancos_config().items()}}))
 
 
 @router.get("/api/contab/detalhe")
 async def api_detalhe(empresa: str, mes: str):
-    if not RE_MES.match(mes) or empresa not in faturas_db.EMPRESAS:
+    if not RE_MES.match(mes) or empresa not in EMPRESAS_PACOTE:
         return _erro("empresa ou mes invalido")
     de, ate = limites(mes)
     pool = await _pool()
@@ -333,7 +335,7 @@ async def api_fatura(request: Request, empresa: str, nome: str = "fatura.pdf",
     from services.invoices import _hashes
     import hashlib
 
-    if empresa not in faturas_db.EMPRESAS:
+    if empresa not in EMPRESAS_PACOTE:
         return _erro("empresa desconhecida")
     if mes and not RE_MES.match(mes):
         return _erro("mes invalido")
@@ -423,7 +425,7 @@ async def api_fatura_dados(fatura_id: str, request: Request):
     if d.get("valor") not in (None, "") and valor is None:
         return _erro("valor invalido")
     empresa = d.get("empresa")
-    if empresa and empresa not in faturas_db.EMPRESAS:
+    if empresa and empresa not in EMPRESAS_PACOTE:
         return _erro("empresa desconhecida")
     pool = await _pool()
     async with pool.acquire() as conn:
@@ -457,7 +459,7 @@ async def api_fatura_dados(fatura_id: str, request: Request):
 @router.post("/api/contab/extrato")
 async def api_extrato(request: Request, empresa: str, banco: str, mes: str, nome: str = "extrato"):
     banco = re.sub(r"\s+", " ", banco or "").strip()[:60]
-    if empresa not in faturas_db.EMPRESAS or not banco or not RE_MES.match(mes):
+    if empresa not in EMPRESAS_PACOTE or not banco or not RE_MES.match(mes):
         return _erro("empresa, banco ou mes invalido")
     dados = await _corpo(request, extratos.MAX_BYTES)
     if dados is None:
@@ -558,7 +560,7 @@ async def api_movimento_accao(mov_id: str, accao: str, nota: str | None = None, 
 @router.post("/api/contab/entregar")
 async def api_entregar(empresa: str, mes: str):
     """O pacote foi enviado a contabilidade: as validadas sem problema passam a entregues."""
-    if empresa not in faturas_db.EMPRESAS or not RE_MES.match(mes):
+    if empresa not in EMPRESAS_PACOTE or not RE_MES.match(mes):
         return _erro("empresa ou mes invalido")
     pool = await _pool()
     async with pool.acquire() as conn:

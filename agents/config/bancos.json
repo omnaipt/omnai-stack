@@ -1,17 +1,31 @@
 {
-  "_comment": "Lista de bancos por empresa. Usada pelo worker alerta-extractos-bancarios-dia3 para compor o email lembrete ao David. Deve ser revista e completada conforme vao sendo abertas ou fechadas contas.",
+  "_comment": "Bancos por empresa, confirmados pelo David a 09-12-2026. Usado pelo ecra Pacotes (/contabilidade) e pelo lembrete de extratos do dia 3. A Previnsa e a JMSoares gerem-se fora da app.",
   "OMNAI": [
-    {"banco": "Millennium BCP", "conta": "empresa", "obs": "conta principal operacional"},
-    {"banco": "Revolut Business", "conta": "multi-moeda", "obs": "pagamentos internacionais"}
-  ],
-  "Previnsa": [
-    {"banco": "Millennium BCP", "conta": "empresa", "obs": "principal"},
-    {"banco": "Caixa Geral de Depositos", "conta": "DO", "obs": "salarios + pagamentos SEPA"}
-  ],
-  "JMSoares": [
-    {"banco": "Caixa Geral de Depositos", "conta": "DO", "obs": "conta principal"}
+    {
+      "banco": "Revolut Business",
+      "conta": "multi-moeda",
+      "obs": "movimentos pela API; falta so o PDF oficial"
+    }
   ],
   "Sopato": [
-    {"banco": "Millennium BCP", "conta": "DO", "obs": "rendas e despesas do predio"}
+    {
+      "banco": "CCAM Mafra",
+      "conta": "DO",
+      "obs": "rendas e despesas do predio"
+    }
+  ],
+  "ENI": [
+    {
+      "banco": "CCAM Mafra",
+      "conta": "DO",
+      "obs": "atividade em nome individual"
+    }
+  ],
+  "Pessoal": [
+    {
+      "banco": "Bankinter",
+      "conta": "DO",
+      "obs": "conta pessoal"
+    }
   ]
 }

@@ -18,7 +18,7 @@ POSTGRES_DSN = os.getenv("POSTGRES_DSN") or os.getenv("DATABASE_URL", "")
 _pool: asyncpg.Pool | None = None
 
 ESTADOS = ("por_validar", "validada", "ignorada", "entregue")
-EMPRESAS = ("OMNAI", "Previnsa", "JMSoares", "Sopato", "Pessoal")
+EMPRESAS = ("OMNAI", "Previnsa", "JMSoares", "Sopato", "ENI", "Pessoal")
 
 
 async def _get_pool() -> asyncpg.Pool:

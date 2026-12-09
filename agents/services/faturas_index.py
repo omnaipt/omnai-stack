@@ -18,7 +18,7 @@ import os
 import re
 from datetime import date, datetime
 
-EMPRESAS = ("OMNAI", "Previnsa", "JMSoares", "Sopato", "Pessoal", "Outros")
+EMPRESAS = ("OMNAI", "Previnsa", "JMSoares", "Sopato", "ENI", "Pessoal", "Outros")
 
 RAIZ = os.getenv("FATURAS_DIR", "/faturas")
 

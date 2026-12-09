@@ -12,8 +12,8 @@ fi
 if grep -q contabilidade_api main.py; then echo "ja publicado antes: so actualizo ficheiros"; else
   md5sum -c /root/base.md5 || { echo "ABORTADO: a producao mudou desde a copia desta manha"; exit 2; }
 fi
-for f in main.py services/movimentos_db.py static/faturas.html; do [ -f $f.$S ] || cp -p $f $f.$S; done
-reverter(){ echo "!! A REVERTER"; for f in main.py services/movimentos_db.py static/faturas.html; do cp -p $f.$S $f; done
+for f in main.py services/movimentos_db.py services/faturas_db.py services/faturas_index.py workers/drive_sync.py static/faturas.html config/bancos.json; do [ -f $f.$S ] || cp -p $f $f.$S; done
+reverter(){ echo "!! A REVERTER"; for f in main.py services/movimentos_db.py services/faturas_db.py services/faturas_index.py workers/drive_sync.py static/faturas.html config/bancos.json; do cp -p $f.$S $f; done
   rm -f contabilidade_api.py services/extratos.py static/contabilidade.html; docker restart omnai_agents >/dev/null; sleep 8
   curl -s -m 10 http://127.0.0.1:8010/health | head -c 80; echo; exit 3; }
 tar xzf $T -C $A || exit 1
@@ -26,8 +26,9 @@ app.include_router(_contab_router)
 PY
 docker exec omnai_agents python -c "
 import ast
-for f in ('main.py','contabilidade_api.py','services/extratos.py','services/movimentos_db.py'): ast.parse(open('/app/'+f).read())
-import contabilidade_api, services.extratos
+for f in ('main.py','contabilidade_api.py','services/extratos.py','services/movimentos_db.py','services/faturas_db.py','services/faturas_index.py','workers/drive_sync.py'): ast.parse(open('/app/'+f).read())
+import json, contabilidade_api, services.extratos, workers.drive_sync, services.faturas_index
+json.load(open('/app/config/bancos.json'))
 print('sintaxe e imports ok')" || reverter
 docker restart omnai_agents >/dev/null
 for i in $(seq 1 20); do sleep 3; curl -s -m 5 http://127.0.0.1:8010/health | grep -q '"status":"ok"' && break; done
