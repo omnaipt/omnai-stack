@@ -1,17 +1,19 @@
-# Conector de leitura do widget (22-12-2026)
+# Conector do widget (22-12-2026, v2)
 
 Servidor MCP separado em `https://agents.omnai.pt/mcp-widget`, só para o widget do iPhone.
 Código em `agents/mcp_widget.py`, testes em `tests/test_mcp_widget.py`.
 
 | Tema | Decisão |
 |---|---|
-| Tools | Uma: `hoje_resumo`, sem argumentos, marcada `readOnlyHint` |
-| Conteúdo | Emails por responder, cartões a tratar (lista de tipos permitidos) e tarefas abertas, com contagens por empresa |
-| Excluído | Faturas, fechos, recibos e tipos de cartão novos: só contam em `outros_na_app`. Montantes e IBAN nos títulos passam a `[valor]` e `[IBAN]` (melhor esforço, por expressão regular) |
+| Leitura | `hoje_resumo`: prioridades do dia ainda abertas, outros cartões a despachar, tarefas abertas e totais |
+| Escrita | `concluir_tarefa`, `concluir_cartao` (iguais ao "Feito" da app) e `criar_tarefa` |
+| Excluído | Detalhe e metadata dos cartões, bancos e valores. Montantes e IBAN nos títulos passam a `[valor]` e `[IBAN]` (melhor esforço, por expressão regular). Das faturas sai só o número por validar |
 | Acesso | OAuth (PKCE S256), com a frase do portão da PWA. Só aceita os endereços de retorno do Claude |
 | Validade | Acesso 1 hora, renovação 90 dias a contar do último uso |
 | Revogar | Mudar a frase ou a chave em `/secrets/pwa_gate.json`. Revoga todos os acessos, sem reiniciar |
 | Sem portão | Responde 503 |
+
+A v2 invalida os acessos dados à v1, que eram só de leitura: é preciso voltar a ligar o conector.
 
 ## Limitações
 
@@ -20,16 +22,8 @@ Código em `agents/mcp_widget.py`, testes em `tests/test_mcp_widget.py`.
 
 ## Publicar
 
-Copiar `agents/mcp_widget.py`, aplicar as alterações a `agents/main.py` e `agents/pwa_gate.py`
-(com cópia dos originais), validar os imports no contentor e reiniciar `omnai_agents`. Sem dependências novas
-nem alterações à base de dados. Confirmar depois:
-
-- `GET /health` responde 200
-- `POST /mcp-widget` sem sessão responde 401
-- `GET /.well-known/oauth-authorization-server` responde 200
-- `GET /api/hoje` sem sessão continua a responder 401
-
-Reverter: repor `main.py` e `pwa_gate.py` e reiniciar.
+`scripts/widget/remoto.sh` fez a primeira publicação. `scripts/widget/atualizar.sh` passa da v1 à v2.
+Ambos confirmam a versão em produção, guardam cópia, verificam e revertem sozinhos em caso de falha.
 
 ## Ligar ao Claude
 

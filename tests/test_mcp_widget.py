@@ -1,4 +1,4 @@
-"""Testes do conector de leitura do widget (agents/mcp_widget.py). Dados ficticios."""
+"""Testes do conector do widget (agents/mcp_widget.py). Dados ficticios."""
 import asyncio
 import base64
 import hashlib
@@ -26,8 +26,12 @@ PEDIDO = {"response_type": "code", "client_id": w.CLIENT_ID, "redirect_uri": CB,
           "resource": w.RECURSO}
 
 
+def uid(n):
+    return f"00000000-0000-0000-0000-{n:012d}"
+
+
 def cartao(i, tipo, **k):
-    return {"id": i, "tipo": tipo, "urgencia": "P2", "empresa": "OMNAI", "titulo": f"T{i}",
+    return {"id": uid(i), "tipo": tipo, "urgencia": "P2", "empresa": "OMNAI", "titulo": f"T{i}",
             "link_origem": None, "espera_desde": AGORA - timedelta(days=3), "prazo": None,
             "detalhe": "SEGREDO", "metadata": '{"valor_base": 99}', **k}
 
@@ -36,13 +40,15 @@ FILA = [
     cartao(1, "email_actionable", urgencia="P0", link_origem="https://mail.google.com/mail/u/#all/x"),
     cartao(2, "email_actionable", empresa="Previnsa", link_origem="https://exemplo.pt/x"),
     cartao(3, "concurso_novo", empresa="JMSoares", prazo=date(2026, 12, 30)),
-    cartao(4, "email_fatura_pendente"), cartao(5, "fecho_pacote"), cartao(6, "tipo_do_futuro"),
+    cartao(4, "email_fatura_pendente"),
 ]
 TAREFAS = [
-    {"id": 7, "titulo": "Pagar 1.250,50 € ao fornecedor", "empresa": "Sopato", "prioridade": "P1",
+    {"id": uid(7), "titulo": "Pagar 1.250,50 \u20ac ao fornecedor", "empresa": "Sopato", "prioridade": "P1",
      "prazo": date(2026, 12, 20)},
-    {"id": 8, "titulo": "Ligar", "empresa": None, "prioridade": "P2", "prazo": None},
+    {"id": uid(8), "titulo": "Ligar", "empresa": None, "prioridade": "P2", "prazo": None},
 ]
+# a 9 ja foi despachada; a terceira e texto antigo sem id
+PRIORIDADES = [{"id": uid(4), "texto": "Pedir documento de 30 \u20ac"}, {"id": uid(9), "texto": "x"}, "solto"]
 
 
 @pytest.fixture
@@ -58,15 +64,29 @@ def c(tmp_path, monkeypatch):
 
     async def tarefas(limit=300):
         return TAREFAS
+    feito = []
+
+    def grava(nome, r=True):
+        async def f(*a, **k):
+            feito.append((nome, *a))
+            return r
+        return f
+
+    async def extras():
+        return PRIORIDADES, 2
+    monkeypatch.setattr(w, "_extras", extras)
     pk = types.ModuleType("services")
-    pk.briefing_db = types.SimpleNamespace(list_hoje=fila)
-    pk.fazer_db = types.SimpleNamespace(listar=tarefas)
+    pk.briefing_db = types.SimpleNamespace(list_hoje=fila, mark_done=grava("cartao"),
+                                           sincronizar_email_inbox=grava("email", 1))
+    pk.fazer_db = types.SimpleNamespace(
+        listar=tarefas, accao=grava("tarefa"),
+        criar=grava("criar", {"id": uid(20), "empresa": "Sopato", "prazo": date(2026, 12, 25)}))
     monkeypatch.setitem(sys.modules, "services", pk)
     app = FastAPI()
     app.include_router(w.router)
     pwa_gate.install(app)
     cli = TestClient(app, base_url="https://agents.omnai.pt", follow_redirects=False)
-    cli.ficheiro = f
+    cli.ficheiro, cli.feito = f, feito
     return cli
 
 
@@ -169,26 +189,56 @@ def test_sem_portao_falha_fechado(c):
     assert trocar(c, "a.b").status_code == 503
 
 
-def test_uma_tool_so_de_leitura(c):
+def usar(c, t, nome, **args):
+    return chamar(c, t, "tools/call", {"name": nome, "arguments": args}).json()
+
+
+def test_tools_e_marcas(c):
     t = trocar(c, codigo(c)).json()["access_token"]
-    tools = chamar(c, t, "tools/list").json()["result"]["tools"]
-    assert [x["name"] for x in tools] == ["hoje_resumo"]
-    assert tools[0]["annotations"]["readOnlyHint"] is True
-    assert "error" in chamar(c, t, "tools/call", {"name": "fatura_accao"}).json()
-    r = chamar(c, t, "tools/call", {"name": "hoje_resumo", "arguments": {}}).json()["result"]
+    tools = {x["name"]: x["annotations"] for x in chamar(c, t, "tools/list").json()["result"]["tools"]}
+    assert set(tools) == {"hoje_resumo", "concluir_tarefa", "concluir_cartao", "criar_tarefa"}
+    assert [n for n, a in tools.items() if a["readOnlyHint"]] == ["hoje_resumo"]
+    assert "error" in usar(c, t, "fatura_accao") and "error" in usar(c, t, "apagar")
+    r = usar(c, t, "hoje_resumo")["result"]
     assert json.loads(r["content"][0]["text"]) == r["structuredContent"]
+
+
+def test_escritas(c):
+    t = trocar(c, codigo(c)).json()["access_token"]
+    assert usar(c, t, "concluir_tarefa", id=uid(7))["result"]["structuredContent"]["aplicado"]
+    assert usar(c, t, "concluir_cartao", id=uid(4))["result"]["structuredContent"]["aplicado"]
+    r = usar(c, t, "criar_tarefa", texto="  ligar   ao fornecedor sopato at\u00e9 sexta ")
+    assert r["result"]["structuredContent"]["prazo"] == "2026-12-25"
+    assert c.feito == [("tarefa", uid(7), "concluir"), ("cartao", uid(4)), ("email", uid(4), "done"),
+                       ("criar", "ligar ao fornecedor sopato at\u00e9 sexta")]
+
+
+def test_escritas_com_argumentos_maus(c):
+    t = trocar(c, codigo(c)).json()["access_token"]
+    for nome, args in (("concluir_tarefa", {}), ("concluir_cartao", {"id": "1' or 1=1"}),
+                       ("criar_tarefa", {"texto": "  "}), ("criar_tarefa", {"texto": "x" * 301})):
+        assert usar(c, t, nome, **args)["error"]["code"] == -32602
+    assert c.feito == []
+
+
+def test_acessos_da_v1_deixam_de_servir(c):
+    import hmac
+    cfg = pwa_gate._config()
+    velha = hmac.new(cfg["chave"].encode(), b"mcp-widget|" + cfg["frase"].encode(), hashlib.sha256).digest()
+    corpo = w._emitir("acesso", 60).split(".")[0]
+    mac = w._b64(hmac.new(velha, corpo.encode(), hashlib.sha256).digest())
+    assert chamar(c, f"{corpo}.{mac}", "ping").status_code == 401
 
 
 def test_conteudo(c):
     d = asyncio.run(w.resumo(AGORA))
-    assert d["totais"] == {"responder": 2, "tratar": 1, "fazer": 2}
-    assert d["outros_na_app"] == 3
-    assert d["responder"][0]["link"].startswith("https://mail.google.com/")
-    assert d["responder"][1]["link"] == w.BASE + "/hoje"
-    assert d["responder"][0]["dias_espera"] == 3 and d["responder"][0]["urgente"]
-    assert d["fazer"][0]["atrasada"] and not d["fazer"][1]["atrasada"]
+    assert d["totais"] == {"despachar": 4, "fazer": 2, "validar": 2}
+    assert [(p["id"], p["titulo"]) for p in d["prioridades"]] == [(uid(4), "Pedir documento de [valor]")]
+    assert [x["id"] for x in d["despachar"]] == [uid(1), uid(2), uid(3)]
+    assert d["despachar"][0]["link"].startswith("https://mail.google.com/")
+    assert d["despachar"][1]["link"] == w.BASE + "/hoje"
+    assert d["despachar"][0]["dias_espera"] == 3 and d["despachar"][0]["urgente"]
     assert d["fazer"][0]["titulo"] == "Pagar [valor] ao fornecedor"
-    assert {e["empresa"] for e in d["empresas"]} == {"OMNAI", "Previnsa", "JMSoares", "Sopato", "Sem empresa"}
     assert "SEGREDO" not in json.dumps(d) and "valor_base" not in json.dumps(d)
 
 
