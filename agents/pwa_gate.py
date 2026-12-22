@@ -35,7 +35,9 @@ CONFIG_FILE = SECRETS_DIR / "pwa_gate.json"
 COOKIE = "omnai_sessao"
 VALIDADE_S = 90 * 24 * 3600
 EXEMPT_PREFIXES = ("/health", "/actions/", "/api/telegram/", "/mcp", "/revolut/callback",
-                   "/static/", "/entrar", "/sair")
+                   "/static/", "/entrar", "/sair",
+                   # descoberta OAuth do conector do widget (mcp_widget.py); so metadados publicos
+                   "/.well-known/oauth-")
 EXEMPT_EXACT = ("/manifest.json", "/sw.js", "/favicon.ico", "/instalar")
 
 

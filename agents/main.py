@@ -1474,6 +1474,9 @@ async def _revalidar_paginas(request, call_next):
 # pwa_gate: fecha a app ao publico quando existir /secrets/pwa_gate.json.
 from mcp_server import router as _mcp_router  # noqa: E402
 app.include_router(_mcp_router)
+# 22-12-2026: conector so de leitura para o widget do iPhone, em /mcp-widget (OAuth, 1 tool).
+from mcp_widget import router as _mcp_widget_router  # noqa: E402
+app.include_router(_mcp_widget_router)
 import pwa_gate as _pwa_gate  # noqa: E402
 _pwa_gate.install(app)
 
